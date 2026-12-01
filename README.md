@@ -6,6 +6,13 @@ IDE and setup written in C.
 This repository contains the **binary release only** (compiler, IDE, setup,
 packages, docs, examples). The source code is not published.
 
+## Download
+
+| OS | File |
+|---|---|
+| Windows (setup) | [aeloxis-setup-windows-v0.72.zip](downloads/aeloxis-setup-windows-v0.72.zip?raw=true) : unzip, run `aeloxis-setup.exe` |
+| Linux x64 | [aeloxis-linux-x64-v0.72.tar.gz](downloads/aeloxis-linux-x64-v0.72.tar.gz?raw=true) : `tar xzf`, then `sh aeloxis-linux-v0.72/linux/install.sh` |
+
 ## Quick start
 
 Linux:
