@@ -1,0 +1,833 @@
+Aeloxis - what works today (engine v0.54)
+
+Declare     pub/scr name [type] = value        types: int byte word dword qword float bool str ptr arr mcode
+            pub a, b = value                    several names
+            pub con NAME = value                constant: read only, can never be changed (also: scr con)
+
+Variables   pub   lives for the whole file, usable everywhere, can be changed (unless con)
+            scr   lives only inside the { } block where it is declared; gone after the block,
+                  cannot be used outside it (a scr may shadow an outer variable of the same name)
+            con   with pub/scr: the value cannot be changed - any assignment, ++/--, send(name,...)
+                  or nldel on it is a compile error
+            names must be declared (pub/scr) before they are assigned; reading an unknown name is an error
+            declaring a name that is already alive in the same scope is an error
+
+nl / nldel  nl     = empty (value 0): the variable still exists
+            nldel  = "no value at all": x = nldel marks the variable for deletion (it reads as 0 bits)
+            purge            delete the declaration of every visible variable that holds nldel
+            purge a, b       delete only a and b (error if they do not hold nldel)
+            after purge the name is gone - declare it again (pub/scr) before using it
+            assigning a normal value to a marked variable un-marks it (purge then leaves it alone)
+            nldel is decided by position in the source (like scope), not by which branch runs
+
+Literals    50   1.5   "text"   |1010 0001|   true  false  nl
+Operators   + - * / %   == != > < >= <=   and or xor not
+            evaluated LEFT TO RIGHT (no precedence) - use ( ) : 2 + (3 * 4)
+Statements  name = expr     name++  name--
+            if cond: { } elif cond: { } else: { }
+            while cond: { }
+            for (i:1,10,i++): { }    (end is inclusive, i-- counts down)
+            break / continue / return
+            label name:     mark a place ;  goto name   jump there (same function / same main program only)
+            goto may jump forward, backward or out of a loop, but never INTO a for/while from outside it,
+            and never into another function.  Label names are unique per function.  Without goto-free
+            structure in mind prefer loops; goto is for the rare jump (retry, bail out of nested loops).
+            function f(a, b): { return a + b }     f(1, 2)
+            send(, 1, 2, "x")        append bytes to the output at this point
+            send(var, v1, v2, ...)   store values into var (8 bytes each, up to 8)
+Comments    # ...
+
+Output      IDE: To ASM -> pick target -> Build      (raw .bin / Windows .exe / Linux ELF)
+            cmd: build.bat file.axis [bin|exe|elf]
+
+Limits      integer arithmetic in the language itself; decimals are calculated by the commands of  in:math  (f_add ... , see below)
+            function parameters and for-loop counters are global (functions share them)
+            arrays / string ops, asm64x blocks: parsed or planned, not generated yet
+
+sendregisters('name:lo-hi,...', values...)
+            send machine code (stored as real bits) to the CPU: the bytes are placed in the program at this
+            point and executed; a result, if any, comes back in rax (so  pub R = sendregisters(...)  works).
+            values: one |bits| constant (split by field widths, in the order written)
+                    or one number / |bits| per field.  Values must be constants.
+            bytes are laid out exactly in written order (high bits first); x86 immediates are little-endian,
+            so write their bytes low-first (see examples/sendregisters.axis).  Width = highest bit, rounded up to bytes.
+
+Machine-code literals  |...|  come in two bases:
+            |0101 1111|        binary (default; spaces allowed)
+            |0x48 FF C0|       hex (starts with 0x; 2 digits = 1 byte, spaces allowed)
+            plain hex numbers also work:  0xFF
+            Memory: no garbage collector and no runtime - variables live until their block ends (scr)
+            or until you free them yourself:  x = nldel  then  purge  (see above).
+
+Limits and overflow (what happens when something gets too big)
+            No heap, so variables cannot "run out of memory" while the program runs: every variable is a
+            fixed 64-byte slot decided at compile time.
+            The compiler checks its own limits and stops with a clear error (it never writes past its buffers).
+            The tables are reserved address space that the OS only commits as they are used, so a small
+            program costs a small amount of memory and a big one just uses more:
+              file size      1048574 tokens  -> "file too large"       (was 262142)
+              variables      65536           -> "too many variables"    (was 4096)
+              functions      8192            -> "too many functions"    (was 1024)
+              nested loops   128             -> "loops are nested too deeply" (was 32)
+              labels         8192                                       (was 512)
+            Running program (in:os): the stack grows with the calls.  Linux: a 512 MB virtual stack from mmap,
+            physical pages appear only as calls go deeper (3,000,000 nested calls work) ; Windows: the exe reserves
+            512 MB and the OS commits it page by page.  -i STACK_MB=n changes the size.  Calls nested deeper than
+            that print "aeloxis: stack overflow" and exit with code 1 (inside protect({ }) it is error code 7, and the
+            pages the abandoned calls touched are given back to the OS).  Without in:os (raw .bin) the old ~4 MB rule stays.
+            Writing past a variable: a variable is 64 bytes = at most 8 values.  send(var, ...) with more than
+            8 values is a compile error (it would overwrite the next variable).  Numbers and |...| values must fit
+            in 64 bits (the IDE says so; otherwise the assembler rejects "value out of allowed range").
+            Return addresses live on the machine stack, variables live in a separate data area, so a value written
+            into a variable can never reach a return address.  In .exe / .elf the code is read+execute only and the
+            variables are read+write only (W^X), so even a bug cannot overwrite code with data.
+            (sendregisters runs YOUR machine code with full power - it can do anything the CPU allows.)
+
+Built-in commands (pure code: no OS, no heap, no loops - each is a few CPU instructions)
+            abs(x)  sign(x)  min(a,b)  max(a,b)  clamp(x,lo,hi)      numbers
+            band(a,b)  bor(a,b)  bxor(a,b)  bnot(a)                   bitwise  (and/or/xor/not are logical)
+            shl(x,n)  shr(x,n)  sar(x,n)  rol(x,n)  ror(x,n)           shifts: n >= 64 (or negative) gives 0
+                                                                       (sar: keeps the sign) ; rotates use n mod 64
+            odd(x)  even(x)                                            1 or 0
+            swap(a, b)          swap the values of two variables (names only; not con)
+            abs of the most negative number stays the most negative (it wraps, it never crashes).
+            clamp with lo > hi returns hi.  A function you declare yourself with the same name wins.
+            Wrong number of arguments is a compile error.  See examples/builtins.axis.
+
+print(a, "text", b + 1)   (needs in:os)  show values while the program RUNS: "text" as written, every other value
+            as a signed decimal number, separated by a space, ending with a new line.   print(x)  ->  30
+            send(, ...) is different: it only puts constant bytes / "text" into the program file itself,
+            it does not show anything when the program runs (send(, x) with a variable is a compile error).
+
+Security commands (each stops the program with a clear message instead of continuing with a wrong value)
+            safe_add(a,b)  safe_sub(a,b)  safe_mul(a,b)   integer overflow  -> "aeloxis: integer overflow"
+            ensure(cond)        cond is 0/false -> "aeloxis: assertion failed (ensure)"
+            check(i, n)         returns i, stops unless 0 <= i < n  ("index out of range"); negative i is caught too
+            wipe(var)           overwrite all 64 bytes of a variable with zeros (clear secrets); not for con
+            random()            hardware random number (rdrand, retried 16 times; stops if the CPU has none)
+            inrange(x,lo,hi)    1 if lo <= x <= hi         pow2(n)  2 to the power n (0 when n >= 64)
+            exit(code)          end now (needs in:os)
+            Without in:os these stop the machine (hlt) instead of printing, like every other runtime error.
+            "assert" is a reserved word, so the command is called ensure.
+
+in: lines   write  in:xxx  (or  in.xxx ) at the top - each line loads one module.  Without any in: line the
+            output is the smallest possible raw program (no OS code, no helpers, no unused data).
+            in:os / in:linux / in:windows   program may use an OS (print, exit, ...)
+            in:noopt  optimizer off
+            in:cpu    CPU-level commands, still NO OS needed (raw .bin works):
+                      cycles()          CPU time-stamp counter (rdtsc)
+                      pause()           spin-wait hint
+                      cpuid(leaf, reg)  reg 0=eax 1=ebx 2=ecx 3=edx
+
+  More CPU control (all need in:cpu; [ring 0] ones only work in raw .bin / kernel code -
+  inside an OS program the CPU refuses and the crash handler stops the program):
+    popcount(x)                number of 1 bits
+    clz(x)                     leading zero bits (64 if x=0)
+    ctz(x)                     trailing zero bits (64 if x=0)
+    bswap64(x)                 reverse the 8 bytes
+    bitget(x, n)               bit n of x (0 or 1)
+    bitset(x, n)               x with bit n set
+    bitclr(x, n)               x with bit n cleared
+    bitflip(x, n)              x with bit n flipped
+    mulhi(a, b)                high 64 bits of unsigned a*b
+    ult(a, b)                  1 if a < b as unsigned
+    crc32(crc, v)              hardware CRC32C step (SSE4.2)
+    rdtscp()                   ordered time-stamp counter
+    cpuidx(leaf, sub, reg)     cpuid with sub-leaf; reg 0=eax 1=ebx 2=ecx 3=edx
+    cpuhas(leaf, reg, bit)     1 if that cpuid feature bit is set
+    seed()                     hardware seed (rdseed), falls back to random()
+    spin(n)                    busy-wait n pause cycles
+    mfence()                   full memory fence
+    lfence()                   load fence
+    sfence()                   store fence
+    prefetch(addr)             pull cache line into cache
+    flush(addr)                flush cache line (clflush)
+    rflags()                   read RFLAGS
+    sp()                       stack pointer
+    ip()                       instruction pointer
+    int3()                     breakpoint trap
+    ud2()                      undefined-instruction trap
+    cli()                      disable interrupts [ring 0]
+    sti()                      enable interrupts [ring 0]
+    hlt()                      halt CPU [ring 0]
+    inb(port)                  read port byte [ring 0]
+    inw(port)                  read port word [ring 0]
+    ind(port)                  read port dword [ring 0]
+    outb(port, v)              write port byte [ring 0]
+    outw(port, v)              write port word [ring 0]
+    outd(port, v)              write port dword [ring 0]
+    rdmsr(msr)                 read model-specific register [ring 0]
+    wrmsr(msr, v)              write model-specific register [ring 0]
+    cr0()                      read CR0 [ring 0]
+    cr2()                      read CR2 [ring 0]
+    cr3()                      read CR3 [ring 0]
+    cr4()                      read CR4 [ring 0]
+    setcr0(v)                  write CR0 [ring 0]
+    setcr3(v)                  write CR3 [ring 0]
+    setcr4(v)                  write CR4 [ring 0]
+    lgdt(addr)                 load GDT [ring 0]
+    lidt(addr)                 load IDT [ring 0]
+    invlpg(addr)               invalidate TLB page [ring 0]
+    wbinvd()                   write back + invalidate caches [ring 0]
+    bswap32(x) rotl32(x,n) rotr32(x,n)   32-bit byte swap / rotates
+    parity(x)                  1 if x has an odd number of 1 bits
+    sext8/sext16/sext32(x)     sign-extend the low 8 / 16 / 32 bits to 64 bits
+    zext8/zext16/zext32(x)     keep only the low 8 / 16 / 32 bits
+    pext(x, mask) pdep(x, mask)   gather / spread bits by a mask (BMI2)
+    xgetbv(n)                  extended control register n (which vector units the OS enabled)
+    rdpmc(n)                   performance counter n
+    rdfsbase() rdgsbase() wrfsbase(v) wrgsbase(v)   FS / GS base (needs OS support; ring 0 or enabled by the OS)
+    cr8() setcr8(v) swapgs() sgdt(addr) sidt(addr) lldt(sel) ltr(sel) monitor(addr) mwait()   [ring 0] (sgdt / sidt work anywhere)
+    xchg(addr, v)              atomic swap of 8 bytes at a raw address, returns the old value
+    xadd(addr, v)              atomic add, returns the old value
+    cas(addr, old, new)        compare-and-swap, returns the value found (== old means it worked)
+    atomic_add(addr, v)        atomic add
+    movnti(addr, v)            store without filling the cache
+    cpubrand()                 CPU name as text (use prints); needs in:cpu
+    cpuvendor()                CPU vendor as text (use prints); needs in:cpu
+                      asm64x: { ... }   raw x86-64 lines placed in the program at this point
+            in:time   now_ms() milliseconds clock, sleep(ms) wait   (uses the OS: .exe / .elf only;
+                      on Windows now_ms is GetTickCount, it wraps after 49 days)
+            asm64x rules: needs in:cpu; '#' starts a comment; $name = the variable's label, e.g.
+            mov rax, [$a] ; '@@:' and '@f' work; the words include, format, section, org, macro, virtual,
+            define, if/else/end, file, ... and the sign '=' are refused (they would change how the whole
+            file is assembled). Do not write into a con. You are responsible for what the CPU runs.
+            asm86x is reserved but not implemented (compile error).
+
+Conditions  if a > 3: {  ...  } elif a == 3: {  ...  } else: {  ...  }
+            NOTE: all keywords are lowercase, including  if  (the old capital-I form is still accepted).
+
+Optimizer   constant expressions are folded at compile time (2 + 3 * 4 -> 20), and an if / elif / while whose
+            condition is a constant needs no test.  Division by 0 or -1 is never folded (the runtime guard stays).
+            Put  in:noopt  at the top to turn the optimizer off (for comparing results).
+
+Memory      no GC, no hidden runtime: one arena you manage yourself (stack-style): 64 MiB for programs that run on an OS (it costs nothing until used), 1 MiB for boot images; change with fasmg -i ARENA_MB=n
+            alloc(n)        reserve n bytes (rounded up to 16), zeroed; returns the address (stops: out of memory)
+            mark()          remember how much is used          release(m)  free everything after mark m (wiped to 0)
+            peek(p,i) / poke(p,i,v)     byte i of block p        peekq(p,i) / pokeq(p,i,v)   8-byte number i
+            memleft()       bytes still free
+            peek/poke only touch the used part of the arena; anything else stops the program
+            ("index out of range").  In a raw .bin the arena (1 MiB of zeros) is inside the file; in .exe/.elf it is
+            reserved at start and costs no file size.  Example: examples/memory.axis
+
+Text        a text value is the address of its bytes (zero-terminated); literals support \n \t \r \0 \" \\ \'
+            strlen(s)  strcat(a,b)  substr(s,start,n)  strdup(s)  streq(a,b)  strat(s,i)  itos(n)  stoi(s)  prints(s)
+            strcat / substr / itos / strdup build the result in the arena (see Memory).
+            print(s) shows a variable as TEXT when every value ever given to it is text ("..." or the commands
+            above); otherwise it prints the number (never crashes).  prints(s) always prints text.
+            Example: examples/text.axis
+
+Output kinds  (IDE: the drop-down next to Build, or  fasmg -i "TARGET=n")
+            0 .bin  raw machine code            1 .exe  Windows program (in:os)     2 .elf  Linux program (in:os)
+            3 .efi  UEFI application            4 .dll  Windows library (in:py/lua/c)
+            5 .o    Linux object (ELF64)        6 .obj  Windows object (COFF)        7 .sys  Windows native/driver image
+            8 .rom  raw, padded to a power of two, last byte makes the byte-sum 0     9 .img  raw, padded to 512-byte sectors
+            .bin .efi .sys .rom .img are OS-free: no in:os / in:linux / in:windows / in:time allowed.
+            .efi / .sys return normally when the program ends (rax = 0 = success) and keep the registers the ABI protects.
+            Not run-tested here: .efi / .sys / .rom / .img (no firmware or kernel on the build machine); they are
+            checked as files (PE subsystem, size, checksum).  A real .sys also needs signing and a proper driver
+            skeleton - Aeloxis gives you the machine code, not a driver framework.
+
+Packages    in:NAME for anything other than os / linux / windows / cpu / time / mem / noopt is a PACKAGE: a small
+            zip file  inc/NAME.inc  next to aeloxisc (installed: <Aeloxis>\\aeloxis\\inc\\).  The compiler opens it while
+            translating.  Inside the zip, inc.txt (plain text) says what the package adds:
+                name: gpu                       the NAME of  in:gpu
+                kind: lib                       (optional) the program becomes a library for other languages
+                desc: / hint: / doc name(args)  text for the IDE (suggestions + help)
+                cmd NAME ARGS NEEDS             a new command with ARGS arguments (0..4); NEEDS = none cpu time mem os
+                  <indented lines>              the x86-64 code of the command:  a = rax  b = rcx  c = rdx  d = r8,  result in rax
+                                                (use  @@:  /  @b  /  @f  for local labels; the same command can be used many times)
+            A missing package is an error that names the file it looked for.  Packages are encrypted .bin files (inc/NAME.bin)
+            made by axlib (the optional Aeloxislibc kit, see docs\AXLIB.txt): write your library in Aeloxislibc (.axl) - or as the
+            inc.txt manifest above - and run  axlib mylib.axl .  The doc / cmd header stays readable for the IDE, the code is encrypted
+            and signed (a changed file is refused).  Installed here:
+              py lua c lib     libraries for other languages (below)
+              hdd              ATA disk (HDD / SATA SSD in legacy mode): ata_id ata_read ata_write ata_status ata_reset ...
+              ssd              NVMe controller: registers, admin queue, doorbells, submit/complete helpers
+              gpu              PCI + memory-mapped rings: pci_find pci_bar pci_enable mmr32 mmw32 ring_push gpu_doorbell gpu_wait
+              opencl           send a job to the GPU in its own language (OpenCL C text): cl_open cl_build cl_buffer cl_write cl_run cl_read ... (see examples/gpu_opencl.axis)
+              hw               PC hardware: serial port, CMOS clock, timer, interrupt controllers, keyboard, reboot, qemu_exit
+            hdd / ssd / gpu / hw talk to hardware directly (ports, PCI, memory-mapped registers).  They need ring 0, so they
+            make sense in a raw .bin / .efi / .sys / .rom / .img (your own OS / bootloader / firmware), NOT in a normal
+            Windows or Linux program (the OS stops it: "the program crashed").  They need in:cpu.  Run-tested here: opencl only against a fake OpenCL library (no GPU here); none of
+            the hardware ones (no machine to try them on) - the code was assembled and read back, not run.
+            Sending work to a GPU this way means: find it (pci_find), enable it (pci_enable), map its registers (pci_bar),
+            write the command words into a ring (ring_push) and ring the doorbell (gpu_doorbell).  What the commands mean
+            is defined by that GPU's manual.  There is no shader / kernel compiler (no CUDA / OpenCL / Vulkan).
+
+Libraries   in:py   in:lua   in:c   in:lib   (all the same) turn the program into a library for other languages.
+            Build it as .dll (Windows) or .o (Linux:  ld -shared -o name.so name.o ;  gcc -shared also works).
+            RECEIVE (other language -> Aeloxis):  function parameters (up to 4 int64) and pub variables (they write them)
+            SEND    (Aeloxis -> other language):  return value, pub variables (they read them), callbacks (callc)
+            Exported:  axis_main()          runs the top level of your program (sets up pub variables ...)
+                       every function        add(a, b)  ->  C call with up to 4 int64 arguments, returns int64
+                       every pub variable    exported as int64 data: read AND write it from the other language
+            Functions can be called without axis_main(); call it first if the top level fills in values.
+            Windows uses the Microsoft x64 convention, Linux the System V one (the core picks by build kind).
+            A runtime fault inside a library (division by zero ...) prints the message and ends the host process
+            (with in:os), or halts the CPU without it.  in:os + exit() ends the host process too.
+            Data blocks (the other language passes an ADDRESS as a number; no checks, like C - a wrong address crashes):
+              rd8(p) rd32(p) rd64(p)          read 1 / 4 / 8 bytes at address p
+              wr8(p,v) wr32(p,v) wr64(p,v)    write 1 / 4 / 8 bytes at address p
+              cstrlen(p)                      length of the zero-terminated text at p
+              callc0(f) callc1(f,a) callc2(f,a,b) callc3(f,a,b,c)   call a function pointer f (a callback) given by the other language
+            Python:   lib = ctypes.CDLL("name.dll" or "./name.so")
+                      lib.add.restype = ctypes.c_int64 ; lib.add(20, 22)
+                      ctypes.c_int64.in_dll(lib, "counter").value = 100
+                      buffer: buf = (ctypes.c_ubyte * 8)(1,2,3) ; lib.sum_buf(ctypes.cast(buf, ctypes.c_void_p), 8)
+                      callback: CB = ctypes.CFUNCTYPE(ctypes.c_int64, ctypes.c_int64, ctypes.c_int64) ; f = CB(pyfunc)
+                                ctypes.c_int64.in_dll(lib, "cb").value = ctypes.cast(f, ctypes.c_void_p).value   (pub cb = 0 in Aeloxis)
+            Lua (LuaJIT):  local ffi = require("ffi")
+                      ffi.cdef[[ int64_t add(int64_t, int64_t); void axis_main(); ]]
+                      local lib = ffi.load("./name.so") ; print(lib.add(20, 22))
+            (Python was tested here on Linux .so, including buffers and callbacks; Lua and the Windows .dll were only checked as files.)
+
+
+IR          codegen no longer emits x86-64 directly: it emits a small CPU-neutral instruction set
+            (ir_const, ir_load, ir_store, ir_add, ir_jmp, ir_call, ir_enter ...), and src/ir/*.inc turn each
+            one into real instructions for the chosen CPU ( fasmg -i "ARCH=n" ):
+              0  x86-64  (default; byte-identical to before the IR existed - proven on 1266 programs)
+              1  x86-32  Linux ELF32 (run-tested), Windows PE32 (assembled only), raw .bin ; numbers are 32 bits
+              2  ARM64   Linux ELF (tested on a simulator, not on a real chip), raw .bin ; Windows / macOS ARM64 not done
+            IDE: the drop-down has the 32-bit and ARM64 targets.  For ARCH 1 / 2 only the portable part of the language
+            works: numbers, variables, functions, if / for / while, print.  Text values, in:mem, in:cpu, asm64x, send,
+            libraries and the package commands are x86-64 only and give a clear error when built for another CPU.
+            CPU-specific pieces (asm64x, in:cpu commands, the library calling convention, the OS prelude / crash
+            handlers) are written directly per CPU, since they ARE the CPU.
+
+Not done yet  asm86x.  (float operators exist since v0.36 - see NEW IN v0.36)
+
+Unknown commands  a name that is neither one of your functions nor a built-in command is a compile error
+            ("is not a known command or function - did you mean ...?" in the IDE).  Two functions with the
+            same name are an error too.
+
+IDE         live error line (bottom right), Ln/Col + OS mode (bottom left), suggestions with help text,
+            Run (F6) / Build (F5), Ctrl+S/O/N, Theme button (light / dark), coloured result box.
+
+in:os       one line at the top:  in:os   -> the program may use the OS (needed for .exe / .elf).
+            Without it the generated code never touches an OS: only a raw .bin can be built from it.
+
+Crashes     Division or % by zero: with in:os the program prints "aeloxis: division by zero" and exits 1
+            (raw .bin: halts).  INT_MIN / -1 does not trap.  With in:os a crash (illegal instruction, bad
+            address ...) is caught: "aeloxis: crash" and exit 1 instead of a silent fault.
+            Deeply nested source (thousands of levels of ( ) or { }) is refused with an error, never a crash.
+
+Setup       aeloxis-setup.exe is transactional: if anything fails midway (disk full, registry write refused,
+            files in use ...) every change is undone - the previous install, Path, AELOXIS_HOME, the .axis
+            type, the Apps entry and the shortcut are put back exactly as before.  if setup is killed
+            midway (power cut) the next run restores the old install before starting again.
+
+
+IDE         type  in  -> the IDE offers  in:  -> then lists the modules (os linux windows cpu time mem py lua c lib noopt).
+            inside  asm64x: { ... }  the IDE suggests x86-64 instructions, registers and your $variables.
+            text is coloured (comments, strings, numbers, keywords, commands, in: lines, |machine code|, asm).
+
+=====================  NEW IN v0.43  =====================
+
+group body  Java style: a group can hold its fields AND its methods in one { }:
+              pub counter = {
+                  pub count = 10          pub / scr / con in front of a field are allowed (all are members)
+                  scr step = 2
+                  function bump() {       same as  function counter|bump()  - self means the group
+                      self.count = self.count + self.step
+                      return self.count
+                  }
+              }
+              print(counter|bump())       12
+            A group with only methods works too (pub tools = { function twice(x) { return x * 2 } }).
+
+=====================  NEW IN v0.42  =====================
+
+if          the keyword is now written  if  (the old  If  still works).
+nl in lists reading a slot that does not exist gives nl (0) instead of stopping, so you can ask:
+              if not id1.work[a]: { ... }            if id1.work[a] == nl { return false }
+              if id1.work[1] and not id1.work[7] { }     (and / or / not / true / false all work on it)
+            (a slot that holds 0 and a missing slot look the same; ask  list_has(l, i)  to tell them apart.)
+            Writing  l[i] = v  on a missing slot, and writing past the end ( l:[i] with i >= list_cap(l) ), still stop.
+list cmds   list_has(l, i)   1 if slot i exists          list_cap(l)    how many slots the list can hold
+            list_push(l, v)  add v at the end, returns its index (stops when full)
+            list_pop(l)      remove and return the last one (0 when empty)       list_clear(l)   empty the list
+options     a command can name its choices:  'stop' 'start' 'collect'.  A package lists them with lines
+              opt COMMAND WORD VALUE            (e.g. opt gc collect 2)
+            and in a program  gc('collect')  means  gc(2).  A word that is not an option of that command is an error.
+            in:ui uses it already:  ui_color('red', 'white')   ui_cursor('off')   (red 1 ... white 7, bright_red 9 ... bright_white 15)
+
+=====================  NEW IN v0.41  =====================
+
+enum names  in a command write an enum member in single quotes:   paint('blue')   if c == 'green'   print('Color.white')
+            'name' becomes the member's number at compile time (so it is as fast as the number).  'Group.name' always works; plain
+            'name' works when only one pub con group has that name (otherwise: error "write it with its group").
+            Double quotes "..." stay text.  Any other 'text' (like the format of sendregisters) is unchanged.
+            Needs the group to be declared earlier in the file.
+
+=====================  NEW IN v0.40  =====================
+
+calls       functions can call functions, and themselves, like Lua:  fib(n - 1) + fib(n - 2),  ackermann,  even/odd calling each other,
+            add(add(1, 2), add(3, 4)).  All arguments are worked out first, then stored, so f(g(x), h(y)) never overwrites a
+            parameter.  Inside a function the parameters of the called function are saved before the call and restored after it.
+            Cost: two small stack instructions per parameter for calls made from inside a function (calls from the top level are as before).
+enum        a name in a  pub con  group is a plain number: it works anywhere a number works (if, print, arguments, list slots).
+
+=====================  NEW IN v0.39  =====================
+
+enum        pub con Color = { red, green, blue = 10, white }
+            In a  con  group a name without a value gets the next number (0, 1, 2 ...); a written value continues from there
+            (red 0, green 1, blue 10, white 11).  Members are read only, so a typo or an accidental change is an error.
+            Use them anywhere a number goes:  if c == Color.green { ... }   scr c = Color.red   print(Color.blue)
+            (A group without  con  still starts every member at 0.)
+
+=====================  NEW IN v0.38  =====================
+
+lists       a growing-free, bounds-checked list of whole numbers (8 bytes each), kept in the arena (no in:mem line needed):
+              scr id3 = {}              an empty { } whose name is used as  id3[i]  /  id3:[i]  becomes a list (256 slots)
+              id3:[i] = v               CREATE or overwrite slot i  (also  send(id3:[i], v) ; slots in between are 0)
+              id3[i] = v   x = id3[i]   read / change an EXISTING slot ("index out of range" stops the program otherwise)
+              list_len(id3)  list_new(n)  how many slots exist ; a list with n slots (instead of 256)
+            Members of a group can be lists:  pub g = { items = {} }  ->  g.items:[0] = 5 ; print(g.items[0]).
+            A list is its address (a number) - pass it, return it, store it:  id1.allcore: id1|loadwork()
+            Writing beyond the slot count (id3:[256]) stops with "index out of range".  do.all cores may write different slots.
+IDE         Enter keeps the indentation of the line above (+1 tab after a line ending in {) ; typing } on an empty
+            indented line steps back one level ; a tab is 4 characters wide.
+            Errors: the result box shows ONE error (line, the line's text, "error 1 of N") and jumps there ; F8 = next error.
+            [proj] panel on the left lists every pub / scr / con / function in the file ; double-click jumps to its line.
+
+=====================  NEW IN v0.37  =====================
+
+IDE Run       F6 no longer freezes the IDE: the program starts, and what it prints appears in the result box while it runs
+              (checked every 80 ms).  The button turns into  Stop  - press it (or F6) again to stop a program that does not end.
+              The old 60-second limit is gone.  When it ends the box shows  [finished, exit code N].
+              F7 = Run in console: opens a real console window, so programs that read input (in:io) or draw (in:ui) work.
+              (Written for Windows; built here but not run on a real Windows machine yet.)
+IDE colours   theme words (in:helloween, in:christmas ...) are coloured like the words they replace (keywords / commands).
+
+=====================  NEW IN v0.36  =====================
+
+float           real decimal arithmetic.  A number with a dot (0.1, 2.5, 1e20) is a float (64-bit double).
+                  pub id1 = 0.1
+                  pub id2 = 0.3
+                  print(id1 + id2)          prints 0.4
+            + - * / and the comparisons  < > <= >= == !=  work on floats; an int next to a float turns into a float
+            (7 / 2.0 = 3.5, 7 / 2 = 3 as before).  -x works.  A variable is a float when it is declared  float  or is
+            ever given a float value; an int given to a float variable is converted (pub n float = 3 -> 3.0).
+            print shows 15 significant digits, drops trailing zeros, and writes a whole float with .0 (100.0) so you can
+            see its type; very large / small ones use e notation (1e+20); inf and nan print as inf / nan.
+            The in:math commands named f_... (f_sqrt, f_add, ...) give floats too, so  print(f_sqrt(2.0) + 1)  works.
+            New  f_bits(x)  = the 64 raw bits of a float as a whole number,  f_frombits(n)  = the way back.
+Limits      % on a float is an error (use in:math).  Function parameters and function results are not tracked as
+            floats yet: inside  function f(x)  the x is an int; keep decimals in variables / f_ commands.
+            x++ on a float changes its bits (use x = x + 1.0).  Floats are x86-64 only (x86-32 / ARM64 give a clear error).
+            Division by 0.0 follows IEEE (inf / nan, no crash); int division by 0 is still the safe error.
+
+=====================  NEW IN v0.35  =====================
+
+Empty group pub id1 = {}            a group with no members yet (id1 itself is a variable, 0).  Add to it later:
+                pub id1.score = 10                     one more member (the name has a dot, no spaces)
+                function id1|bump(k) { ... }           a method of id1  (self.score is id1.score)
+                function id1.twice(x) { return x * 2 } a plain function stored under the name id1.twice (no self)
+Two kinds   like Lua   t.f(x)  and  t:f()  :
+                function g.f(a) { }     call  g.f(5)        no self ; it is just a function whose name has a dot
+                function g|f() { }      call  g|f()         a method of the variable g : self is g
+            g.f and g|f are two different functions, so both may exist.  (v0.32 said they were the same: now they are not.)
+
+=====================  NEW IN v0.34  =====================
+
+Speed       aeloxisc -X file.axis > file.asm      like  -S  but the core also turns the IR macros into plain x86-64
+            instructions, so fasmg has no macros to expand.  The binary is byte for byte the same (test/xl_test.py
+            checks hundreds of programs for .bin, .elf and .exe).  Measured here: a 3200-line program took 12 ms in
+            the core + 725 ms in fasmg with -S, and 12 ms + 304 ms with -X.  build.bat, build.sh and the IDE use -X
+            for x86-64 targets (for other CPUs, and for "Assembly only", they still use -S).
+            What is left is fasmg's own speed (its 3 passes), i.e. about as fast as fasm can go with a text .asm.
+            A .asm made with -X only works for x86-64 (assembling it for another CPU stops with a clear message).
+            Going faster than that needs the core to write machine code itself (no fasmg): not done.
+
+=====================  NEW IN v0.33  =====================
+
+Rule        the language is made to be  easy like Lua  (short words, no ceremony, ':' optional, groups and methods),
+            safe like Java  (every name is declared first, no hidden runtime, mistakes stop with a clear message)
+            and controllable like asm  (raw addresses, in:cpu / in:hw, asm64x blocks, you choose the target).
+            When two designs are possible, the one that keeps all three is chosen.
+Message     a group written without a declaration word (   mob = { Id1 = 46 }   ) now says what to write:
+            "a group needs a declaration word: write  pub name = { ... }  (or scr / con)".
+            Parse errors can now carry a hint after the line number.
+
+=====================  NEW IN v0.32  =====================
+
+No value    a variable may be declared without a value; it starts at 0:
+                pub i2          scr a, b          pub k byte
+Methods     both  function mob|fiut()  and  function mob.fiut()  work (call it the same way: mob|fiut()  or  mob.fiut()).
+            Lua's  obj:method()  passes self by itself; here the method belongs to a group and  self  is that group,
+            so there is no second meaning for ':' (a ':' before a block is always optional, you may write it everywhere).
+            Names are case sensitive:  mob  and  Mob  are two different names.
+            A group must be declared with pub / scr / con:   pub mob = { ... }   (a bare  mob = { ... }  is not a declaration).
+
+=====================  NEW IN v0.31  =====================
+
+Groups      members can start with a value, like a Lua table; separate them with a comma OR a new line:
+                pub you = {
+                    You = 37836
+                    Urh = 7865
+                }                                      you.You  you.Urh
+                pub p = {x = 20, y = p.x + 1, z}       (z has no value: it starts at 0)
+            a member's value may use members written before it (p.x), as  g.name .
+
+=====================  NEW IN v0.30  =====================
+
+Themes      in:helloween   in:christmas   in:holy_week   in:easter
+            A theme only changes how the commands LOOK.  After the  in:  line its words mean the normal commands,
+            and the program is translated to exactly the same machine code.  Example (helloween):
+                hardware:boss:vampire:suck.all: { }        is   hardware:cpu:core:do.all: { }
+            coffin = pub   ghost = scr   tombstone = con   trick = if   orelse = elif   treat = else   haunt = while
+            carve = for   spell = function   vanish = return   scream = print   flee = break
+            boss = cpu   vampire = core   suck.all = do.all        (the IDE lists every word of a theme as a hint)
+            - the normal names still work; themes can be mixed (several in: lines)
+            - the words of a theme apply to the lines AFTER its  in:  line, and cannot be used as variable names
+            - a theme is a package with  alias WORD NORMAL  lines in its inc.txt: you can write your own
+              (copy inc_src/helloween/inc.txt, change the words, build with  python3 tools/mkinc.py)
+            See examples/themes.axis.  The IDE colours theme words like plain names (not like keywords) for now.
+
+Errors      an error now points at the line where the statement STARTS (before, for "name is not declared" the
+            line shown was the next one).
+
+Default     an .asm made from a program with  in:os  and assembled without  -i TARGET=...  now becomes a Windows .exe
+            (before: a raw .bin that could not use the OS).  do.all as a raw .bin / .efi gives a clear error.
+
+=====================  NEW IN v0.29  =====================
+
+hardware path   the ':' chain reads like "hardware's cpu's core ...".  After the last name you may put a core number:
+            hardware:cpu:core:do.all: { }      every core
+            hardware:cpu:core:2: { }           only core number 2 (0 = the main core); other cores skip it
+            (more names after hardware: such as gpu or ssd can follow the same  a:b:c:  style later)
+
+in:io       input / output / files / OS commands   (needs in:os; Linux = system calls, Windows = kernel32)
+            read_in(buf,max)  input_line(buf,max)  input_num()  out_bytes(p,n)  put_char(c)
+            file_read(path,buf,max)  file_write(path,p,n)  file_exists(path)  file_delete(path)
+            sys_run(cmd)   runs an OS command and returns its exit code     sys_name()  1 = Windows, 2 = Linux
+            path / cmd are zero-terminated texts ("like this").  See examples/io.axis
+
+in:ui       text-mode screens (ANSI codes; Linux terminals and Windows 10+ consoles; needs in:os)
+            ui_start() ui_stop()  ui_clear()  ui_move(x,y)  ui_text(x,y,s)  ui_color(fg,bg)  ui_reset()
+            ui_cursor(on)  ui_box(x,y,w,h)  ui_key()  ui_cols()  ui_rows()
+            This is NOT a window system: there are no mouse, buttons or real GUI windows yet.  See examples/ui.axis
+
+Fixed       do.all on Windows: the stack is now aligned before the thread API calls (the earlier build could end with
+            exit code -1073741819 = 0xC0000005 on Windows).  The Windows thread code has still never been run on a real
+            Windows machine here, only assembled.
+Needs       do.all, core_id() and core_count() need  in:os  (the OS starts the other cores as threads).
+            A program with no OS (bare boot code) cannot use them: waking other cores by hand is not implemented.
+
+=====================  NEW IN v0.28  =====================
+
+Colon is optional   the ':' before a block may be left out everywhere - both forms are the same:
+            function f(x): { }      function f(x) { }
+            if a > 1: { }           if a > 1 { }       (also elif / else / while / for / hardware:cpu:core:do.all)
+
+Groups      pub idall = {id1, id2, id3}        (also  pub idall: {id1, id2, id3}  and scr / con)
+            makes the variables  idall.id1  idall.id2  idall.id3  (a name with a dot, no spaces).
+            idall.id3 = 20      print(idall.id1)      each member is its own 64-byte slot, starts at 0.
+
+Methods     like Lua  function you:method()  but written with '|' :
+            pub you = {You, Urh}
+            function you|uoy(k) {            # inside, self.Urh means you.Urh
+              self.Urh = self.Urh + k
+              return self.You + self.Urh
+            }
+            print(you|uoy(5))                # call it the same way: you|uoy(5)
+            The group name and the method name are glued together with no spaces (so |0x48| machine code still works).
+            Different groups can have methods with the same name (g|f and h|f); self is the group before the '|'.
+            (a '.' also works:  function you.uoy()  /  you.uoy() ).
+
+return      gives back ONE value. return a, b  is an error (put several values in a group or in memory).
+
+Decimals    1.5   2e10   1.5e-3   -0.25     number literals with a point or an exponent are stored as
+            double (64-bit IEEE) bits.  Calculate with in:math commands, print with f_print(x) or prints(f_str(x)).
+
+Optimizer   inside a loop the most used variables (up to 5) are kept in CPU registers, and  a < b  tests jump
+            directly (cmp + jcc).  They are written back to memory when the loop ends.  Loops that call a function,
+            use goto / label, asm64x, a package command, or contain do.all are left alone.  in:noopt turns it off.
+            Same results either way (checked on 400 random programs).
+
+Multi-core  in:os   in:cpu   in:hw     (all three lines)
+            hardware:cpu:core:do.all: {
+              scr id = core_id()
+              ...
+            }
+            Every core runs the block at the same time (like a task.spawn on each core, then a wait).  The line
+            after the block runs when ALL cores are done.   core_id() = 0 .. core_count()-1 (core 0 is the main thread).
+            core_count() = number of CPU cores the program may use (at most 64).
+            - scr variables declared inside the block, and function parameters / variables inside functions, are
+              PRIVATE: every core has its own copy.   pub variables and memory (alloc / peek / poke) are SHARED.
+            - several cores writing the same shared variable or byte is a race: give each core its own slot
+              (pokeq(buf, core_id(), value)) or use atomic_add(addr, v) (in:cpu).
+            - a name that is a shared variable somewhere and a function parameter / do.all variable somewhere else
+              is refused ("this name must be its own") - use different names.
+            - do not use return / break / continue / goto across the edge of the block.
+            - x86-64 only.  Linux: real threads (clone).  Windows: CreateThread (assembled, NOT run-tested).
+
+Two cores   the install package has the Windows core (aeloxis\aeloxisc.exe + fasmg.exe) and the Linux core
+            (aeloxis\linux\aeloxisc + fasmg).  aeloxis-setup.exe installs the Windows one and throws the Linux one
+            away (under Wine both are kept).  On Linux:  sh aeloxis/linux/install.sh   then   aeloxis-build file.axis
+            (or  aeloxis/linux/build.sh file.axis [bin|exe|elf|...]).  Both cores read the same inc/ folder.
+            The program exit is now exit_group, so a crash in one core stops all cores.
+
+New packages  (put the line  in:NAME  at the top; the IDE lists every command with its help text)
+            in:math   decimals (IEEE double): f_add f_sub f_mul f_div f_sqrt f_sin f_cos f_exp f_log f_pow ... f_str f_print
+            in:wave   physics of light, heat and sound: photon_e planck snell lens_image heat_cond stefan doppler_s db_sum ...
+            in:sec    sha256  hmac_sha256  crc32_zip  adler32  ct_eq  ct_sel  mem_wipe  mem_xor  hex_enc  chacha20_block
+                      rand_ok  rand_u64  rand_below  rand_bytes (CPU hardware random)
+            in:exact  muldiv  mulmod  powmod  gcd  modinv  isqrt  ilog2  and big numbers of any size:
+                      big_init big_add big_sub big_mul big_divmod big_shl big_shr big_str big_fromstr ...
+            Tested against reference values (math / wave against 60-digit decimals: at most 3 ulp; sec against
+            hashlib/hmac/zlib; exact against Python integers).  x86-64 only.
+
+Tests       python3 test/<name>.py :  lang_tests limit_tests opt_equiv_test ir_equiv_test arch_diff_test
+            a64_encoding_test diff_ide ide_leak_test math_test sec_test exact_test promo_test par_test method_test io_test theme_test xl_test pkg_fuzz_test
+
+Known limits  - function parameters are slots saved around calls made from inside a function (since v0.40), so recursion
+              works (fib(n-1) + fib(n-2)).  scr variables and for-counters INSIDE a recursive function are still shared
+              between the levels; the parameter saving also works on x86-32 and ARM64.  Inside do.all every core has
+              its own parameter slot.
+            - Windows: GUI, setup, threads and hardware access were checked only with Linux test harnesses and fakes.
+
+NEW IN v0.44 (IDE)
+  Values written in single quotes after a command that has a list of options (opt lines in the
+  package manifest) are now helped by the IDE:
+    ui_color('gr   -> the popup lists the valid values (green gray ...), Tab inserts one.
+    ui_color('purple', 'red')   -> error "is not a value of ui_color, try: black red green ..."
+  Enum names you declared yourself ('calm', 'Mood.calm') are accepted (the core tries enums first).
+
+=====================  NEW IN v0.45  =====================
+  COLOUR FROM CIE XYZ (in:ui)
+    ui_xyz(x, y, z)      text colour       ui_bgxyz(x, y, z)   background colour
+    Each value is 0..255 and means 0.0..1.0 of CIE XYZ (D65). The command converts XYZ to sRGB
+    (matrix + gamma, colours outside the sRGB range are clamped) and sends 24-bit colour to the terminal.
+    ui_xyz(242, 255, 255)  is white,  ui_xyz(0, 0, 0) is black.
+    Written with values in single quotes:  ui_xyz('x:120', 'y:200', 'z:80')
+    The label must match the argument (x first, y second, z third) and the number must be 0..255:
+    the IDE shows  x:NUMBER  in the popup and flags a wrong order or a number out of range.
+    (package manifest line for such values:  optn COMMAND PREFIX MIN MAX)
+    Note: needs a terminal with 24-bit colour (Windows 10+ console, most Linux terminals).
+  IDE: accepting a suggestion now inserts only the word (function, a variable, a command name), not the
+       whole template - you type the arguments / body yourself.
+
+=====================  NEW IN v0.46  =====================
+  SEVERAL FILES  (in:file)
+    in:file
+    pub lib = load("lib/util.axis")        # the path is relative to the file that is being built
+    print(lib|add(1, 2))                   # functions of the file:   lib|name(...)
+    print(lib.base)                        # pub / scr / con of the file:   lib.name
+    The core replaces that line by  pub lib = { <the whole file> }  before it reads the program, so
+    everything is built together into ONE program (no linking, no runtime loader). The loaded file is
+    written like a Java-style group body (see v0.43): pub / scr / con / function; inside a function
+    use  self.x  for its own fields. Each load(...) gives a separate copy (two loads = two copies).
+    Rules:  - the path is relative to the main file's folder ("lib/util.axis", "../shared/x.axis") or a full path
+              ("C:/Users/me/code/util.axis"); use / in paths (\ also works on Windows)
+            - a loaded file cannot use load(...) itself (load every file from the main file)
+            - in: lines inside the loaded file are ignored (the main file declares in:os, in:cpu ...)
+            - at most 64 load lines, files up to 4 MB together
+    IDE: the check reads the loaded files too; an error inside one is shown as  [lib/util.axis:4] ...
+         and pointed at the load line. The [proj] list shows the .axis files and folders next to the
+         open file: double-click opens a file, [+] enters a folder, [ .. ] goes up.
+    Errors: an error inside a loaded file is reported as  error line 4 (lib/util.axis): ...  with the line
+         of that file (v0.52; both the build and the IDE check do this).
+    Example: examples/load_files.axis + examples/lib/counter.axis
+
+=====================  NEW IN v0.47  =====================
+  IDE: true and false are in the suggestion list (true = 1, false = 0; nl, 0 and false all count as not-true)
+
+=====================  NEW IN v0.48  =====================
+  IDE: "load" is in the suggestion list; an unfinished  pub id = load  says how to write it.
+
+=====================  NEW IN v0.49  =====================
+  IDE: the [proj] list refreshes when a file is opened or saved; load() without a path gets a clear message.
+
+=====================  NEW IN v0.50  =====================
+  load("...") accepts full paths (C:/dir/file.axis) and ".." (the earlier "stay in the project folder" rule is gone).
+
+=====================  NEW IN v0.51  =====================
+  FILES AS WORDS:  pub lib = main:pre:folder:file('axis')
+    main  = the folder of this file          pre = go back one folder (..)   (pre:pre = two folders back)
+    the words between are folders, the last word is the file, ('axis') is its extension (optional, axis is the default)
+      pub a = main:util('axis')                 -> util.axis next to this file
+      pub b = main:lib:counter('axis')          -> lib/counter.axis
+      pub c = main:pre:shared:util('axis')      -> ../shared/util.axis
+    It does the same as load("path") (which still works, also with full paths like C:/dir/file.axis) and needs in:file.
+    IDE: after  main:  the popup lists  pre , the folders and the .axis files at that place; after a folder
+    it asks for the next word; after the file name it offers ('axis'). Nothing to remember.
+    Words may only use letters, digits and _ ; for other names use load("...").
+
+=====================  NEW IN v0.52  =====================
+  Build errors (aeloxisc) inside a loaded file now name the file and use that file's own line number:
+      error line 4 (lib/util.axis): 'zzz' is not declared ...      parse error near line 5 (lib/syn.axis)
+  Lines of the main file after a load keep their own numbers.
+
+=====================  NEW IN v0.54  =====================
+Packages are now encrypted .bin files          inc/NAME.bin  (was a plain zip  NAME.inc).  aeloxisc checks a signature (SipHash-2-4),
+                                                decrypts in memory (ChaCha20) and uses the commands as before.  The header lines (name: desc:
+                                                hint: doc cmd) stay readable so the IDE keeps its hints; the asm of each command is hidden.
+                                                A damaged or edited package is refused ("package file ... was changed").
+                                                Honest limit: the key lives inside aeloxisc - this keeps casual readers and edits out, it is
+                                                not protection against someone who reverse-engineers aeloxisc.
+Aeloxislibc kit (axlib)                         axlib.exe (Windows) / axlib (Linux), optional at setup: write a library as .axl (a low-level
+                                                language: named registers, while/if, f64 math, [memory] - one-to-one with the asm), and it is
+                                                translated to fasm, encrypted and written as .bin.   docs\AXLIB.txt   examples\axlib\
+in:precise  (accurate maths, same speed as asm)  IEEE doubles are not exact: 0.1+0.2 is 1 ulp off 0.3 and sums drift (adding 0.1 ten times gives
+                                                0.99999999999999989).  f_sum(p, n) / f_dot(p, q, n) add and multiply-add whole arrays as if
+                                                calculated with twice the precision (Ogita-Rump-Oishi Sum2 / Dot2): adding 0.1 ten times gives
+                                                exactly 1.0, at the speed of a plain loop.  f_err_add(a, b) / f_err_mul(a, b) = the exact rounding
+                                                error of one + or * (bit-exact), f_fma(a, b, c) = a*b+c with one rounding (needs FMA),
+                                                ulp_dist(a, b) = distance in doubles: use  ulp_dist(x, y) <= 4  instead of  x == y.
+                                                double-double numbers (about 32 digits): a number is 16 bytes (hi, lo) you own, e.g.  pub r = alloc(16);
+                                                dd_set(r, x)  dd_add(r, p, q)  dd_sub(r, p, q)  dd_mul(r, p, q)  dd_neg(r, p)  dd_hi(p)  dd_lo(p).
+                                                Worst error measured 2^-107 (relative), 0.1 added 10 times is exact.
+                                                dd_div(r, p, q, t): r = p / q, t = 48 bytes of scratch (relative error measured 5e-33).
+                                                Exact decimals (fx): a number is an int64 with 1.0 = 1000000000 (9 digits).
+                                                fx_from(n)  fx_from_f(x)  f_fromfx(a)  fx_add  fx_sub  fx_mul  fx_div  fx_int  fx_frac
+                                                0.1 + 0.2 = 0.3 exactly. Rounds half away from zero. Overflow or divide by
+                                                zero gives 0x8000000000000000 (lowest int64) - test for it.
+                                                Tested bit-for-bit against exact integer arithmetic.
+in:bigint   (numbers with no 64-bit limit: they GROW BY THEMSELVES. in:exact has big numbers too, but you size those; these are bi_*)  A normal number is 64 bits. A bigint is the
+            ADDRESS of a block of 64-bit pieces; every command returns the address of its answer - the same block when it
+            is large enough, a bigger new block when not, so a number simply grows:
+                in:os  in:bigint
+                pub f = bi_set(0, 1)                      # 1
+                pub i = 2
+                while i <= 300 { f = bi_muls(f, f, i)  i = i + 1 }     # 300 factorial, 615 digits
+                prints(bi_to_str(f))
+            bi_set(r, n)  bi_new(cap)  bi_add(r, a, b)  bi_sub(r, a, b)  bi_mul(r, a, b)  bi_adds(r, a, m)  bi_muls(r, a, m)
+            bi_divs(r, a, d) + bi_rem(r)  bi_div(r, a, b)  bi_mod(r, a, b)  bi_shl(r, a, k)  bi_shr(r, a, k)  bi_cmp(a, b)  bi_len  bi_bits  bi_low  bi_from_str(s)  bi_to_str(a)
+            r = 0 means "make a new one". Not negative yet: bi_sub needs a >= b (else it returns 0).
+            Memory comes from the 1 MiB alloc arena and is never freed: reuse a number (x = bi_add(x, x, y)) in loops;
+            bi_to_str uses about 28 bytes per piece of scratch. Tested against Python integers (2^5000, 300!, fib(3000), 9900-bit products).
+            bi_div / bi_mod take two big numbers (shift-and-subtract: fine up to a few thousand bits). Next: negative numbers, power, gcd, decimal fractions of any length; later maybe a real  big  type with + - * operators.
+Lists in an x86-32 / ARM64 build                now give a clear error ("lists need x86-64") instead of an assembler error.
+
+=====================  NEW IN v0.53  =====================
+
+SPEED (what the CPU does less of; same results, byte-for-byte the same with in:noopt)
+  Benchmarks on this build machine, 3 runs each, Aeloxis vs gcc -O2 (ms, smaller is better):
+      400M-step integer loop with xor/shift      ~360 vs ~220     (was ~1450)
+      20000 x 20000 nested for                   ~330 vs ~180     (was ~1360)
+      200M-step float loop                       ~1930 vs ~500    (was ~2560)   <- floats still go through integer
+                                                                                    registers; a full xmm-register
+                                                                                    allocator is the next big step
+  What changed: band / bor / bxor / shl / shr / sar / rol / ror / min / max / abs ... with a constant shift are one CPU
+  instruction (no >=64 test, no push/pop), loops that use them keep their variables in registers, x + (long expression)
+  no longer pushes/pops through memory when the order cannot matter (never when a function of yours is called inside),
+  the end of a for-loop is compared straight from its register, decimal literals go straight into a register.
+  Tests: test/bit_equiv_test.py, promo_test.py, opt_equiv_test.py (optimized == in:noopt on random programs).
+
+in:cpuinfo   ask the CPU what it can do, then pick the fast instruction or a safe fallback
+  cpu_has('popcnt')  1 / 0 for: sse2 sse3 ssse3 sse41 sse42 popcnt aes pclmul fma avx avx2 avx512f bmi1 bmi2 lzcnt adx sha rdrand rdseed
+                     (avx / avx2 / fma / avx512f also check that the OS switched the vector registers on: cpuid + xgetbv)
+  cpu_vendor()  cpu_family()  cpu_model()
+  Which command needs which feature:  popcount -> popcnt ; crc32 -> sse42 ; pext / pdep -> bmi2 ; random -> rdrand ; seed -> rdseed
+  so:   if cpu_has('popcnt'): { n = popcount(x) } else { ...your own loop... }
+  Tested: all 19 names agree with /proc/cpuinfo on the build machine (it has every feature, so "feature missing" was not
+  seen on real hardware).
+
+sendregisters is checked while assembling (before the program can run)
+  It decodes the machine code instruction by instruction (prefixes, REX, opcode, ModRM, SIB, displacement, immediate):
+    stop with a message : the last instruction is cut short (missing immediate / ModRM byte) ; an opcode that does not exist in
+                          64-bit mode ; ret (it would leave the program) ; ring-0 instructions (hlt cli sti in out wrmsr lgdt mov cr..)
+                          when the program uses in:os (raw .bin / kind boot may use them)
+    warning             : the code writes rbx rsp rbp r12-r15 (the compiler keeps loop variables there: keep them unchanged)
+  VEX / EVEX / unknown opcodes are not guessed: checking stops there silently.  Only x86-64 for now.
+  Tested: 182 instruction forms assembled by fasmg itself decode to exactly one instruction each (test/mc_verify_test.py).
+
+in:checked    + - * ++ -- stop the program on integer overflow instead of wrapping (a jo after each one; costs a little speed)
+              Message: "integer overflow".  x86-64 / x86-32.  Without it nothing changes (wrapping, as before).
+
+in:sys        process / folders / files / environment for programs that run ON an OS
+  sys_pid()  unix_time()  sys_yield()  arg_count()  arg_get(i, buf, max)  env_get(name, buf, max)  cwd_get(buf, max)
+  file_size(path)  file_append(path, p, n)  dir_make(path)  file_rename(from, to)       (errors give -1)
+  Linux uses system calls (arguments / environment are read from /proc/self); Windows uses kernel32 - assembled, but never
+  run on a real Windows machine.  Test: test/sys_test.py (Linux, every command for real).
+
+WRITE YOUR OWN OS:  build kind "boot"  =  a disk image a PC BIOS can start
+  build.sh my_os.axis boot      ->  my_os.boot        build.bat my_os.axis boot       IDE: "BIOS boot image - your own OS"
+  Run it:  qemu-system-x86_64 -drive format=raw,file=my_os.boot      or write it to a USB stick (dd / Rufus in DD mode) and
+           boot a PC in legacy (CSM) mode.      UEFI machines: use kind efi (already there).
+  Layout:  sector 0 boot sector (55 AA)  |  stage 2  |  your program.  Stage 2 does, in order: text mode 3, fast A20, memory map
+           (INT 15h E820), "unreal mode", loads your program above 1 MiB with INT 13h (LBA), protected mode, identity-mapped
+           page tables for 4 GiB (2 MiB pages; >= 3 GiB uncached for devices), long mode with SSE on, stack at 0x90000,
+           jump to 0x100000.  Your program is ordinary Aeloxis (no in:os; in:cpu / in:hw / in:mem / in:boot / hdd / ssd / gpu...).
+  Not stored in the image: the alloc arena (the start code clears it), so images stay small.
+  in:boot      boot_drive()  mem_count()  mem_get(i, field)  mem_usable()  vga_clear(attr)  vga_put(col,row,ch,attr)
+               vga_puts(col,row,text,attr)  vga_cursor(col,row)       (80x25 text at 0xB8000; boot info at 0x500)
+  Example: examples/mini_os.axis (memory map + keyboard scan codes).
+  HONEST STATUS: the build machine has no emulator or PC firmware.  Verified: the image layout, the 16/32/64-bit stub decodes as
+  intended, and your PROGRAM part runs for real (mapped at 1 MiB in a test harness with fake VGA memory and fake boot info:
+  test/boot_test.py).  NOT verified: the BIOS -> protected -> long mode transition itself, INT 13h/15h behaviour on real firmware.
+  Please run it in QEMU (or on a machine) and tell us what you see.
+  Not there yet (next steps for an OS): interrupts / IDT (any CPU exception resets the machine), a timer tick, a keyboard driver
+  with interrupts, paging beyond the identity map, a task switcher, a file system.
+
+-B  (Windows): aeloxisc.exe -B file.axis [kind]  translates AND assembles in one command (fasmg is inside aeloxisc.exe,
+  written to %TEMP% and removed afterwards).  Kinds: bin exe elf efi dll so obj sys rom img boot x86exe x86elf x86bin a64elf a64bin.
+  Tested through the stub harness only (never run on a real Windows machine).  It does not fix the "Illegal System DLL
+  Relocation" problem: that is Windows' Mandatory ASLR refusing fixed-base programs (see README).
+
+Loaded files:  the error for a loaded file that holds a statement (print / return / if) now says what a loaded file may contain
+  (pub / scr / con / function declarations) - both in the IDE and from the build.
+
+=====================  NEW IN v0.58  =====================
+PLAIN INCLUDE:   load("lib/part.axis")      or      main:lib:part('axis')        (no  pub NAME =  in front, needs in:file)
+  The lines of that file are put right where the line stands, as if you had typed them there. So the included file can hold
+  EVERYTHING a main file can: groups  pub id1: { ... } , functions / methods  function id1|f() , statements, code that runs.
+  Names are global (no  NAME.x  prefix) - this is the difference to  pub NAME = load("..."), which still builds a group
+  that holds only pub / scr / con / function (use that when you want a separate copy with its own names).
+  in: lines inside the file are ignored (the main file declares in:os, in:cpu, in:ui ...). An included file cannot include others.
+  Errors inside it are reported with its own line:  error line 4 (lib/part.axis): ...
+  The IDE check understands both forms. Test: test/include_test.py
+
+NEW IN v0.64 - examine (hot-spot pass after translation)
+  After the program is translated, the compiler scans the IR for loops, works out how deep each sits and how many IR
+  lines it holds (weight = lines * 10^(depth-1)), and makes the hot ones cheaper: the loop test is copied to the bottom
+  of the loop (loop inversion), so each round costs one branch instead of two.
+    in:examine   print the report on the error stream (loops, depth, lines, weight)
+    in:noexam    switch the pass off          in:noopt switches off all optimisation including this one
+
+NEW IN v0.66 - float functions, faster float loops
+  function dot(ax float, ay float, bx float, by float) float: {      parameters and results can be floats:
+    return (ax * bx) + (ay * by)                                      an int argument / return value is turned into a float for you
+  }
+  (before this a float parameter was read as a whole number and the answer was silently wrong)
+  Float expressions are evaluated in xmm registers (no push / pop, no movq per operation); f_sqrt is one sqrtsd.
+  Loops that call peek / poke / peekq / pokeq / f_sqrt / f_abs / f_frombits / f_toint ... keep their variables in registers.
+  Variables DECLARED inside a loop body (scr v float = ...) stay in memory - declare them before the loop for the fast version.
+  v0.67: a float variable that a loop keeps in a register now lives in an xmm register (xmm10-xmm14), so s = s + x
+         does not travel through a general register.  Float trees use xmm0-xmm9.
+
+v0.68 — `scr` variables declared inside a loop body no longer stop the loop from being promoted to registers
+        (the names that are not known yet stay in memory; the loop counter / accumulators still live in registers).
+        Example: 300M iterations with two `scr` locals: 1.10 s -> 0.23 s.
+
+v0.69 — small functions are inlined: a call to `function f(a, b): { return <expression> }` becomes the expression itself
+        (body = one `return`, only its parameters / numbers / pure built-ins; arguments pure; float params need float arguments).
+        A parameter used more than once needs a name or a number as its argument. in:noopt keeps the real call.
+        dot product, 50M iterations: 0.27 s -> 0.145 s (gcc -O2 with constants folded: 0.04 s).
+
+v0.70 — calls inside functions no longer save the callee's parameters when that cannot matter
+        (the parameter name is used by the callee only, and the callee cannot reach itself through calls).
+        Recursion, mutual recursion, shared names and any program with asm blocks / par keep the saves.
+        3 nested calls x 60M: 0.27 s -> 0.19 s (gcc -O0 0.235 s, -O2 0.05 s).
+
+v0.71 — protect({ ... })  =  Lua's pcall.  It runs the block ; a run-time error inside it does not end the program :
+        the block is abandoned (everything it had called is dropped) and the program goes on right after it.
+            scr e = protect({
+              scr q = a / b            # any statement: declare variables, call functions, loops, ...
+              print(q)
+            })
+            if e != 0: { print("failed, code", e) }          # the value of protect(...) is the code ; errcode() gives the last one too
+        codes  0 ok | 1 division by zero | 2 crash (bad memory access, illegal instruction, fault) | 3 integer overflow (safe_*)
+               4 ensure failed | 5 out of memory (alloc) | 6 index out of range (check) | 7 stack overflow (functions nested too deep) | 8 rdrand missing
+        Works nested, in loops, inside functions; return / break / continue may leave the block.  protect(...) can be a statement or a value.
+        Needs  in:os  (it uses the OS crash handler for 2) and x86-64.  goto cannot cross a protect block (compile error).
+        Honest limits: variables the block changed keep their new values ; when an error unwinds through function calls, the names those
+        functions share with the caller (parameters are global by name) are not restored.  A loop that contains protect is not kept in registers.
+        The Linux part is tested (div by zero, bad memory, stack overflow, repeated crashes).  The Windows crash path (unhandled-exception filter
+        jumping out) is written but NOT run on real Windows.
+        Also: tests nosave/inline/loop_local/protect in test/run_all.sh.
+
+v0.72 — limits removed/raised (see "Limits and overflow"): stack 4 MB -> 512 MB growing on demand, tokens x4, variables x16, functions x8, loops x4, labels x16.
+        Not dynamic yet: the alloc arena (-i ARENA_MB=n, default 64), the compiler's own recursion depth for deeply nested source, protect/nosave analysis caps at 128 functions.

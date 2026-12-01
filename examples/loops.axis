@@ -1,0 +1,15 @@
+in:os        # ใช้ OS (สร้างเป็น .exe / .elf ได้) ; ถ้าไม่มีบรรทัดนี้ = โค้ดไม่พึ่ง OS สร้างได้เฉพาะ .bin
+# ผลรวม 1..10 ด้วย for และ while  (คำนวณซ้ายไปขวา ไม่มี precedence ใช้วงเล็บช่วย)
+pub total = 0
+for (i:1,10,i++): {
+  total = total + i
+}
+pub n = 0
+pub evens = 0
+while n < 10: {
+  n++
+  if n % 2 == 1: {
+    continue
+  }
+  evens = evens + (n * 2)
+}

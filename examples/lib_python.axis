@@ -1,0 +1,21 @@
+# in:py  = this program is a LIBRARY that Python (or Lua / C ...) can load.
+# Build it:  Windows -> "Windows library (.dll)"      Linux -> "Linux library (.o)" then  ld -shared -o lib_python.so lib_python.o
+# Then run  lib_python.py  next to it.
+in:py
+pub counter = 5
+pub total = 0
+
+function add(a, b): {
+  return a + b
+}
+function fact(n): {
+  if n <= 1: {
+    return 1
+  }
+  return n * fact(n - 1)
+}
+function bump(by): {
+  counter = counter + by
+  return counter
+}
+total = add(counter, 10)      # runs when the other language calls axis_main()

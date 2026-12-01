@@ -1,0 +1,11 @@
+# in:cpu + in:time  (Linux .elf or Windows .exe; the in:time line needs an OS)
+in:os
+in:cpu
+in:time
+
+pub start = now_ms()
+pub c0 = cycles()
+sleep(50)
+pub ms = now_ms() - start
+print("slept about", ms, "ms")
+print("cpu counter moved:", cycles() > c0)

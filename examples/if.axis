@@ -1,0 +1,9 @@
+in:os
+pub a = 5
+if a > 3: {
+  print("big")
+} elif a == 3: {
+  print("three")
+} else: {
+  print("small")
+}

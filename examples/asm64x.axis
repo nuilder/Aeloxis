@@ -1,0 +1,11 @@
+# asm64x: raw x86-64 inside Aeloxis.  Needs in:cpu.  $name = a variable.
+in:os
+in:cpu
+
+pub a = 41
+asm64x: {
+  mov rax, [$a]     # read the variable
+  inc rax
+  mov [$a], rax     # write it back
+}
+print(a)            # 42

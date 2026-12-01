@@ -1,0 +1,56 @@
+# mini_os.axis - the smallest "operating system": a BIOS disk image that starts, shows the memory map and echoes the keyboard.
+# (Note: the language calculates left to right, so  48 + (kib / 10 % 10)  needs its brackets.)
+# Build it as kind "boot" (a disk image) and start it in an emulator or on a real PC (USB stick / virtual disk):
+#     Linux:   aeloxis/linux/build.sh mini_os.axis boot
+#     QEMU:    qemu-system-x86_64 -drive format=raw,file=mini_os.boot
+# No OS, no runtime: the boot stub (BIOS -> A20 -> memory map -> 1 MiB -> long mode) comes with kind boot.
+# NOT run-tested on a real machine or an emulator (there is none on the build machine) - please tell us what you see.
+in:cpu
+in:hw
+in:mem
+in:boot
+vga_clear(7)
+vga_puts(2, 1, "Aeloxis mini OS", 15)
+vga_puts(2, 3, "Booted from BIOS drive:", 7)
+pub x = boot_drive()
+pub hex = "0123456789ABCDEF"
+vga_put(26, 3, strat(hex, x / 16), 14)
+vga_put(27, 3, strat(hex, x % 16), 14)
+vga_puts(2, 5, "Memory map (start, length KiB, type):", 7)
+pub n = mem_count()
+for (i:0, n - 1, i++): {
+  pub base = mem_get(i, 0)
+  pub len = mem_get(i, 1)
+  pub typ = mem_get(i, 2)
+  vga_put(2, 6 + i, 48 + typ, 10)
+  pub k = 0
+  pub v = base / 1048576
+  vga_put(4, 6 + i, strat(hex, v / 16 % 16), 11)
+  vga_put(5, 6 + i, strat(hex, v % 16), 11)
+  vga_puts(7, 6 + i, "MiB +", 8)
+  pub kib = len / 1024
+  vga_put(13, 6 + i, 48 + (kib / 100000 % 10), 7)
+  vga_put(14, 6 + i, 48 + (kib / 10000 % 10), 7)
+  vga_put(15, 6 + i, 48 + (kib / 1000 % 10), 7)
+  vga_put(16, 6 + i, 48 + (kib / 100 % 10), 7)
+  vga_put(17, 6 + i, 48 + (kib / 10 % 10), 7)
+  vga_put(18, 6 + i, 48 + (kib % 10), 7)
+}
+vga_puts(2, 22, "Usable RAM, MiB (hex):", 7)
+pub mb = mem_usable() / 1048576
+vga_put(25, 22, strat(hex, mb / 4096 % 16), 14)
+vga_put(26, 22, strat(hex, mb / 256 % 16), 14)
+vga_put(27, 22, strat(hex, mb / 16 % 16), 14)
+vga_put(28, 22, strat(hex, mb % 16), 14)
+vga_puts(2, 24, "Type on the keyboard (scan codes are shown):", 8)
+pub col = 2
+while 1: {
+  pub sc = kbd_read()
+  if sc >= 0: {
+    if col < 70: {
+      vga_put(col, 23, strat(hex, sc / 16), 15)
+      vga_put(col + 1, 23, strat(hex, sc % 16), 15)
+      col = col + 3
+    }
+  }
+}

@@ -1,0 +1,8 @@
+in:os        # ใช้ OS (สร้างเป็น .exe / .elf ได้) ; ถ้าไม่มีบรรทัดนี้ = โค้ดไม่พึ่ง OS สร้างได้เฉพาะ .bin
+function fact(n): {
+  if n <= 1: {
+    return 1
+  }
+  return n * fact(n - 1)
+}
+pub r = fact(5)        # 120

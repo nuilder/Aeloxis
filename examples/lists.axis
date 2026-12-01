@@ -1,0 +1,8 @@
+in:os
+
+scr scores = {}
+scores:[0] = 10          # create slot 0
+scores:[1] = 20
+scores[0] = scores[0] + 5    # change an existing slot
+send(scores:[2], 30)
+print(scores[0], scores[1], scores[2], list_len(scores))

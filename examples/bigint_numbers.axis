@@ -1,0 +1,100 @@
+# in:bigint : whole numbers with no 64-bit limit. They grow by themselves.
+# Power, gcd, factorial, Fibonacci and pi (200 digits) written in Aeloxis on top of the bi_* commands.
+in:os
+in:bigint
+
+function bpow(a, n) {            # a ^ n  (square and multiply)
+  scr r = bi_set(0, 1)
+  scr b = bi_mul(0, a, bi_set(0, 1))
+  scr e = n
+  while e > 0: {
+    if band(e, 1) == 1: {
+      r = bi_mul(0, r, b)
+    }
+    e = shr(e, 1)
+    if e > 0: {
+      b = bi_mul(0, b, b)
+    }
+  }
+  return r
+}
+
+function bgcd(a, b) {            # Euclid
+  scr x = bi_mul(0, a, bi_set(0, 1))
+  scr y = bi_mul(0, b, bi_set(0, 1))
+  while bi_len(y) > 0: {
+    scr t = bi_mod(0, x, y)
+    x = y
+    y = t
+  }
+  return x
+}
+
+function bfact(n): {
+  scr f = bi_set(0, 1)
+  scr i = 2
+  while i <= n: {
+    f = bi_muls(f, f, i)
+    i = i + 1
+  }
+  return f
+}
+
+function bfib(n): {
+  scr a = bi_set(0, 0)
+  scr b = bi_set(0, 1)
+  scr t = bi_new(1)
+  scr i = 0
+  while i < n: {
+    t = bi_add(t, a, b)
+    a = b
+    b = t
+    t = a
+    i = i + 1
+  }
+  return a
+}
+
+# arctan(1/x) * scale, as a big number (x small): sum of (-1)^k / ((2k+1) x^(2k+1))
+function barctan_inv(x, scale): {
+  scr pos = bi_set(0, 0)
+  scr neg = bi_set(0, 0)
+  scr p = bi_mul(0, scale, bi_set(0, 1))
+  p = bi_divs(p, p, x)                       # scale / x
+  scr t = bi_new(1)
+  scr k = 0
+  while bi_len(p) > 0: {
+    t = bi_divs(t, p, 2 * k + 1)
+    if band(k, 1) == 1: {
+      neg = bi_add(neg, neg, t)
+    } else: {
+      pos = bi_add(pos, pos, t)
+    }
+    p = bi_divs(p, p, x * x)
+    k = k + 1
+  }
+  return bi_sub(0, pos, neg)
+}
+
+prints("2^1000 = ")
+prints(bi_to_str(bpow(bi_set(0, 2), 1000)))
+prints("\n")
+prints("30! = ")
+prints(bi_to_str(bfact(30)))
+prints("\n")
+prints("fib(300) = ")
+prints(bi_to_str(bfib(300)))
+prints("\n")
+prints("gcd(2^200 * 3^50, 6^120) = ")
+prints(bi_to_str(bgcd(bi_mul(0, bpow(bi_set(0, 2), 200), bpow(bi_set(0, 3), 50)), bpow(bi_set(0, 6), 120))))
+prints("\n")
+
+# pi = 16 arctan(1/5) - 4 arctan(1/239), 200 digits (+ 10 spare digits, then cut)
+scr scale = bpow(bi_set(0, 10), 210)
+scr a5 = barctan_inv(5, scale)
+scr a239 = barctan_inv(239, scale)
+scr pi = bi_sub(0, bi_muls(0, a5, 16), bi_muls(0, a239, 4))
+pi = bi_divs(pi, pi, 10000000000)
+prints("pi = ")
+prints(bi_to_str(pi))
+prints("  (that is 3.14159... : the first digit is the 3)\n")

@@ -1,0 +1,12 @@
+in:os
+
+function fib(n) {
+	if n < 2 {
+		return n
+	}
+	return fib(n - 1) + fib(n - 2)
+}
+
+pub con Color = {red, green, blue}
+print(fib(20))
+print(Color.green)

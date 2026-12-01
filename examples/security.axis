@@ -1,0 +1,15 @@
+in:os
+pub balance = 1000
+pub price = 250
+balance = safe_sub(balance, price)          # stops instead of wrapping around
+print("balance =", balance)
+pub items = 10
+pub i = 3
+print("item", check(i, items))              # stops if i is outside 0..9
+pub secret = 0
+send(secret, 1234, 5678)
+print("secret in memory:", secret)
+wipe(secret)                                # clear it
+print("after wipe:", secret)
+print("random bit:", band(random(), 1))   # 0 or 1
+ensure(balance == 750)

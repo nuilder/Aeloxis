@@ -1,0 +1,16 @@
+in:os
+in:io
+
+# type a number, then a line of text; the program answers and runs an OS command
+scr buf = alloc(256)
+prints("number? ")
+scr n = input_num()
+print(n * 2)
+prints("text? ")
+scr len = input_line(buf, 256)
+out_bytes(buf, len)
+put_char(10)
+file_write("hello.txt", buf, len)
+print(file_exists("hello.txt"))
+sys_run("echo done")
+file_delete("hello.txt")

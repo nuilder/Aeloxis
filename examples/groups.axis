@@ -1,0 +1,31 @@
+# A group is a set of variables with one name:  g.a  g.b  g.c
+in:os
+pub idall = {id1, id2, id3}
+idall.id1 = 20
+idall.id2 = 50
+idall.id3 = 20
+print(idall.id1 + idall.id2)
+# The ':' before a block is optional (Lua style):
+function twice(x) {
+  return x * 2
+}
+if idall.id3 == 20 {
+  print(twice(idall.id2))
+}
+
+# Methods (Lua  function you:uoy()  is written  you|uoy ):  self = the group
+pub you = {You, Urh}
+you.You = 37836
+you.Urh = 7865
+function you|uoy(k) {
+  self.Urh = self.Urh + k
+  return self.You + self.Urh
+}
+print(you|uoy(5))
+
+# members can start with a value (comma or a new line between them, like a Lua table)
+pub point = {
+    px = 3
+    py = 4
+}
+print(point.px * point.px + point.py * point.py)

@@ -1,0 +1,8 @@
+in:os
+pub id5 = 20
+pub id6 = 10
+pub id7 = id6 + id5
+print("sum =", id7)          # sum = 30
+for (i:1,3,i++): {
+    print(i, i * i)          # 1 1 / 2 4 / 3 9
+}

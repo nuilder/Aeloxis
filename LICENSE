@@ -1,0 +1,41 @@
+Aeloxis Binary License (Source-Available Terms)
+
+Copyright (c) 2026 nuilder. All rights reserved.
+
+"Aeloxis" means the compiler (aeloxisc), the IDE, the Aeloxislibc kit (axlib),
+the packages (inc/*.bin), the setup program, the documentation, the examples
+and the name and logo, in every version, in binary or any other form.
+
+1. PERMITTED USE
+   You may, free of charge and without asking permission:
+   (a) install and run Aeloxis for any purpose, personal or commercial;
+   (b) use Aeloxis to compile your own programs. Programs and output you
+       produce with Aeloxis belong to you; no credit is required for them.
+
+2. REDISTRIBUTION
+   You may redistribute Aeloxis only if it is complete, unmodified, and this
+   license and the copyright notice above are included and visible.
+
+3. NOT PERMITTED without the prior written permission of the copyright holder
+   (a) modifying, patching, or building a derivative work, fork, or
+       continuation of Aeloxis or of any part of it;
+   (b) reverse engineering, disassembling, decompiling, or extracting
+       or decrypting the contents of the packages (inc/*.bin), in order to
+       build a similar or competing product;
+   (c) removing, hiding, or changing any copyright notice, name, or credit;
+   (d) presenting Aeloxis, or anything derived from it, as your own work;
+   (e) selling Aeloxis itself, or offering it as a service, under another
+       name or without this license.
+
+4. THIRD-PARTY PARTS
+   fasmg / fasm2 (fasmg.exe, fasmg.x64, linux/fasmg, include/) are by
+   Tomasz Grysztar and are covered by their own license, not by this one.
+
+5. NO WARRANTY
+   Aeloxis is provided "as is", without warranty of any kind. The author is
+   not liable for any damage or loss arising from its use.
+
+6. TERMINATION
+   If you break these terms, your rights under this license end automatically.
+
+To ask for permission, open an issue at https://github.com/nuilder/Aeloxis

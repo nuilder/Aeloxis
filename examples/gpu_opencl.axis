@@ -1,0 +1,50 @@
+# in:opencl  -  send a job to the GPU in its own language (OpenCL C).
+# The kernel below is plain OpenCL C text; the graphics driver compiles it and runs it on the GPU.
+# Windows .exe:  cl_open loads OpenCL.dll (installed with your GPU driver).   Needs a GPU/driver with OpenCL.
+# Not run-tested on a real GPU here (the sequence is tested against a fake OpenCL library).
+in:os
+in:mem
+in:opencl
+
+pub src str = "__kernel void twice(__global long* a, __global long* b, long add) { long i = get_global_id(0); b[i] = a[i] * 2 + add; }"
+pub kname str = "twice"
+pub g = 0
+pub st = 0
+pub k = 0
+pub bin = 0
+pub bout = 0
+pub host = 0
+pub n = 8
+
+g = alloc(256)
+st = cl_open(g)
+if st != 0: {
+  print("OpenCL.dll not found, code", st)
+  exit(1)
+}
+st = cl_start(g)
+if st != 0: {
+  print("no GPU / OpenCL platform, code", st)
+  exit(1)
+}
+st = cl_program(g, src)
+if st != 0: {
+  print("kernel did not compile, code", st)
+  exit(1)
+}
+k = cl_kernel(g, kname)
+bin = cl_buffer(g, n * 8)
+bout = cl_buffer(g, n * 8)
+host = alloc(n * 8)
+for (i:0,n - 1,i++): {
+  pokeq(host, i, i * 10)
+}
+st = cl_write(g, bin, host, n * 8)
+st = cl_arg(g, k, 0, bin)
+st = cl_arg(g, k, 1, bout)
+st = cl_arg(g, k, 2, 5)
+st = cl_run(g, k, n)
+st = cl_read(g, bout, host, n * 8)
+for (i:0,n - 1,i++): {
+  print(i, peekq(host, i))
+}

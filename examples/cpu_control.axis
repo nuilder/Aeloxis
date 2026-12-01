@@ -1,0 +1,16 @@
+in:linux
+in:cpu
+# bits
+print(popcount(255))
+print(clz(1))
+print(ctz(8))
+print(bitset(0, 4))
+# cpu info
+prints(cpuvendor())
+prints("\n")
+print(cpuhas(1, 3, 25))
+# timing and fences
+pub t = rdtscp()
+mfence()
+spin(100)
+print(rdtscp() > t)

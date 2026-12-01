@@ -1,0 +1,13 @@
+# built-in commands: short, fast, no OS needed (this file builds as raw .bin too - no in:os line)
+pub a = 0 - 7
+pub b = 3
+pub r1 = abs(a)              # 7
+pub r2 = min(a, b)           # -7
+pub r3 = max(a, b)           # 3
+pub r4 = clamp(100, 0, 50)   # 50
+pub r5 = sign(a)             # -1
+pub r6 = shl(1, 5)           # 32
+pub r7 = band(12, 10)        # 8
+pub r8 = bxor(12, 10)        # 6
+pub r9 = odd(7)              # 1
+swap(a, b)                   # a = 3, b = -7

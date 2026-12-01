@@ -1,0 +1,17 @@
+in:os        # ใช้ OS (สร้างเป็น .exe / .elf ได้) ; ถ้าไม่มีบรรทัดนี้ = โค้ดไม่พึ่ง OS สร้างได้เฉพาะ .bin
+# pub = global, lives for the whole file ; scr = lives only inside its { } block
+# con = constant (read only) - works with both:  pub con / scr con
+pub con LIMIT = 3
+pub total = 0
+for (i:1,LIMIT,i++): {
+  scr step = i * 10        # scr: gone after this block
+  total = total + step
+}
+
+# nl = "empty" (the variable still exists, value 0)
+# nldel = "no value at all" -> the variable is marked for deletion
+pub temp = 5
+temp = nldel               # temp now holds nldel
+purge                      # purge removes the declaration of every variable holding nldel
+pub temp = 99              # must be declared again before use
+pub result = temp + total

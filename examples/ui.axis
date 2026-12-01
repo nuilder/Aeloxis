@@ -1,0 +1,18 @@
+in:os
+in:ui
+
+# a small text screen: a box, a coloured word, then wait for a key
+ui_start()
+ui_box(2, 1, 30, 5)
+ui_color(46, -1)
+ui_text(5, 3, "Aeloxis text screen")
+ui_reset()
+ui_text(5, 6, "press any key")
+scr k = ui_key()
+ui_stop()
+print(k)
+
+# colours from CIE XYZ (0..255 = 0.0..1.0), converted to RGB for you
+ui_xyz('x:90', 'y:120', 'z:30')
+ui_text(10, 2, "XYZ colour")
+ui_reset()

@@ -1,0 +1,13 @@
+in:os
+
+pub id1 = 0.1
+pub id2 = 0.3
+pub id3 = id1 + id2
+print(id3)  # 0.4
+
+pub r float = 2  # an int turns into 2.0
+print(r / 4)  # 0.5
+print(7 / 2, 7 / 2.0)  # 3 3.5
+if id1 < id2 {
+  print("0.1 is smaller")
+}

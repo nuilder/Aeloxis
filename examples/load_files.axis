@@ -1,0 +1,16 @@
+# several files built together:  pub NAME = load("path")  (needs in:file)
+# the path is relative to THIS file. The loaded file's pub/scr/con/function become  c.total  c|add(...)
+in:os
+in:file
+
+pub c = load("lib/counter.axis")
+pub d = load("lib/counter.axis")     # a second, separate copy
+
+print(c|add(2))      # 10
+print(c|add(1))      # 15
+print(d|add(1))      # 5
+print(c.total)       # 15
+
+# the same file written as  main:folder:file('axis')   main = this file's folder, pre = one folder back
+pub e = main:lib:counter('axis')
+print(e|add(3))      # 15

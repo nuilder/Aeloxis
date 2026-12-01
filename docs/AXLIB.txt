@@ -1,0 +1,94 @@
+AELOXISLIBC  -  write your own Aeloxis libraries, then ship them encrypted
+===========================================================================
+
+Think of it like a JDK for Aeloxis: a small kit (axlib) that turns library source into a package
+that  aeloxisc  loads with  in:name .
+
+    name.axl  --axlib-->  fasm text  --encrypt-->  inc/name.bin  --aeloxisc (in:name)-->  your program
+
+  1. Aeloxislibc (.axl) is a low-level language: easier than asm, you still control every register.
+  2. axlib translates it to fasm (the assembly text that Aeloxis already uses for package commands).
+  3. The text is encrypted (ChaCha20) and signed (SipHash-2-4) into a .bin file.
+  4. aeloxisc opens the .bin instead of reading source: it checks the signature, decrypts in memory,
+     and uses the commands like any built-in package. Every package in  inc\  is now a .bin.
+
+The kit is OPTIONAL at install time (setup asks). If you do not choose it, axlib.exe (Windows) and
+axlib (Linux) are simply not installed; the .bin packages and aeloxisc work the same.
+
+Use
+---
+    axlib mylib.axl                 builds mylib.bin   (copy it into  aeloxis\inc )
+    axlib mylib.axl -o out.bin      choose the output name
+    axlib -t mylib.axl              only SHOW the fasm text the translator makes (nothing encrypted)
+Every error says  file:line: message  and no .bin is written.
+
+What is in a .bin  (file format, version 1, little endian)
+-----------------------------------------------------------
+    0   "AXLB"            4  version = 1        8  u32 public_len     12  u32 body_len
+    16  nonce (12 bytes)  28 public text        then the encrypted body, then an 8-byte MAC
+  - public text = the readable header lines (name: desc: hint: doc cmd ...) so the IDE can still
+    show hints and completion. The assembly of each command is NOT in it.
+  - body = the whole package text, encrypted with ChaCha20 (RFC 8439, counter starts at 1).
+  - MAC = SipHash-2-4 over every byte before it (encrypt, then MAC). One flipped bit anywhere is
+    refused with "package file is damaged or was changed".
+  - the nonce comes from a hash of the text, so the same source always gives the same file.
+
+HONEST LIMIT: the key is inside aeloxisc itself (it has to decrypt). This keeps casual readers out and
+stops accidental or hostile edits of a package; it does NOT hide the code from someone who takes
+aeloxisc apart. Do not put secrets in a library.
+
+The language
+------------
+Lines outside  fn ... end  are copied as they are  (name: desc: hint: doc cmd opt alias, and indented
+asm lines of a hand-written cmd). Lines starting with # are comments and are dropped.
+
+    fn name(p, n)          a command with 2 parameters: they arrive in rax, rcx, rdx, r8 (up to 4)
+    fn name(a: f, b: f)    a: f = a double. It is moved into an xmm register for you (movq)
+    fn name(a) cpu         optional last word = the package needs:  none (default) cpu time mem os
+    ...
+    end                    a line "end" with NO indent closes the fn
+
+  int a, b                 integer variables (r9, r10)
+  f64 s, c                 double variables (the next free xmm0..xmm7)
+  reg x = rdx              bind a name to a register yourself (rax rcx rdx r8 r9 r10 xmm0-xmm7)
+                           NOT allowed: rbx rbp rsp rsi rdi r12-r15 (the Aeloxis compiler keeps
+                           loop variables there) and r11 (scratch for bits()).
+
+  a = b        a = 5        a = 0x1F        a = [p]        a = [p + i*8]
+  a = u8[p]  u16[p]  u32[p]  i32[p]  (loads, zero/sign extended)       a = f64[p]  (a double)
+  [p] = a      f64[p] = x                                              x = bits(0x3FF0000000000000)
+  a += b  -= *= &= |= ^= <<= >>= >>>=            (integers: add sub imul and or xor shl shr sar)
+  x += y  -= *= /=  &=  ^=                        (doubles: addsd subsd mulsd divsd andpd xorpd)
+  a = b + c    (three-address form; if a is c and the operation is - or / use another variable)
+  x = sqrt(y)
+  while a < b ... end         if a < b ... else ... end        break   continue   return x
+        conditions:  <  <=  >  >=  ==  !=   (ints, signed)   <u <=u >u >=u (ints, unsigned)
+                     doubles: only < <= > >=  (a NaN makes the test false)
+  asm vfmadd213sd xmm0, xmm1, xmm2        a raw assembly line, for anything the language lacks
+  return x    puts the result in rax (a double is moved with movq: Aeloxis keeps doubles as bits in rax)
+
+Not in the language on purpose (use an asm line): integer division, shifts by a variable, calls.
+The translation is one-to-one with the text you see from  axlib -t , so there are no hidden costs.
+
+Example (examples\axlib\mymath.axl)
+    fn triple(x)
+      x *= 3
+      return x
+    end
+  build:  axlib mymath.axl   copy mymath.bin to aeloxis\inc    use:  in:mymath   print(triple(14))
+
+Real example: examples\axlib\precise.axl is the whole  in:precise  package (exact sums and dot
+products, exact rounding errors, fused multiply-add) written in Aeloxislibc.
+
+Status: the Linux axlib is tested; axlib.exe (Windows) assembles but has not been run on a real
+Windows machine yet.
+
+Aeloxislibc Studio (axlib_ide.exe, Windows; installed with the kit, double-click a .axl file)
+  A small editor for libraries, a cousin of the Aeloxis IDE: navy / sky blue / yellow look, round icon.
+  F9 Check (axlib -t, jumps to the error line)   F7 Translate (shows the fasm text you get)
+  F5 Build (.bin next to the .axl)               F6 Install (writes the .bin into aeloxis\inc, then  in:name  works)
+  Status: compiled only - not yet run on a real Windows machine.
+Linux: there is no Studio; use  axlib file.axl  from a terminal. The icon for *.axis / *.axl is attached to the
+  file types by  linux_desktop/install-desktop.sh  (an ELF program cannot hold an icon itself).
+
+Final tasks (do near v1.00, optional): our own assembler to replace fasm in the pipeline, as fast as possible.

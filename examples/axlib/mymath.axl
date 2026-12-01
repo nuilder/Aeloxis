@@ -1,0 +1,29 @@
+# mymath.axl - a first library written in Aeloxislibc.
+#   build it:     axlib mymath.axl            -> mymath.bin
+#   install it:   copy mymath.bin into the  aeloxis\inc  folder (next to precise.bin, math.bin ...)
+#   use it:       in an .axis program write   in:mymath   and call  triple(14)  clamp0(-5)  mix(3, 4)
+name: mymath
+desc: example library written in Aeloxislibc (.axl)
+hint: triple(x), clamp0(x), mix(a, b): small integer helpers. x86-64 only
+doc triple(x)      x * 3
+doc clamp0(x)      x, or 0 when x is negative
+doc mix(a, b)      (a << 8) | (b & 255)   - two numbers packed in one
+
+fn triple(x)
+  x *= 3
+  return x
+end
+
+fn clamp0(x)
+  if x < 0
+    x = 0
+  end
+  return x
+end
+
+fn mix(a, b)
+  a <<= 8
+  b &= 255
+  a |= b
+  return a
+end

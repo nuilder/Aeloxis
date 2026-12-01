@@ -1,0 +1,31 @@
+# Multi-core: every CPU core runs the block at the same time.
+# Needs three lines: in:os  in:cpu  in:hw
+in:os
+in:cpu
+in:hw
+
+pub results = 0
+results = alloc(1024)          # one 8-byte slot per core
+scr cores = core_count()
+
+hardware:cpu:core:do.all {
+  scr id = core_id()           # private: every core has its own id
+  scr i = 0
+  scr sum = 0
+  while i < 1000000 {
+    sum = sum + (i % 7)
+    i++
+  }
+  pokeq(results, id, sum)      # each core writes its own slot (no race)
+}
+
+scr k = 0
+scr total = 0
+while k < cores {
+  total = total + peekq(results, k)
+  k++
+}
+print("cores:")
+print(cores)
+print("total:")
+print(total)

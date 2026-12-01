@@ -1,0 +1,18 @@
+in:os
+in:hw
+in:cpu
+in:helloween
+
+# the same program as multicore.axis, written with Halloween words
+coffin total = 0
+hardware:boss:vampire:suck.all: {
+    ghost n = 0
+    haunt n < 1000 {
+        n++
+    }
+}
+trick total == 0 {
+    scream(1)
+} treat {
+    scream(2)
+}

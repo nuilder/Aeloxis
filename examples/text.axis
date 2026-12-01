@@ -1,0 +1,11 @@
+in:os
+# text values (Lua-like): no types to declare
+pub name = "Aeloxis"
+pub msg = strcat("Hello, ", name)
+print(msg)
+print("length:", strlen(msg))
+print(substr(msg, 7, 3))             # Ael
+print("same?", streq(name, "Aeloxis"))
+pub n = 7
+print("n as text:", itos(n * 6), "and back:", stoi("42") + 1)
+prints("tab\there\n")

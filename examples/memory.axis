@@ -1,0 +1,11 @@
+in:os
+# arena memory: alloc / poke / peek / mark / release  (no GC)
+pub m = mark()
+pub buf = alloc(16)
+poke(buf, 0, 72)       # 'H'
+poke(buf, 1, 105)      # 'i'
+pokeq(buf, 1, 12345)   # 8-byte number at slot 1 (bytes 8..15)
+print(peek(buf, 0), peek(buf, 1), peekq(buf, 1))
+print("free before release:", memleft())
+release(m)             # frees and wipes everything after mark
+print("free after release:", memleft())

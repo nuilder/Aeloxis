@@ -1,0 +1,21 @@
+in:os
+# retry loop with label / goto
+pub tries = 0
+label again:
+tries++
+print("try", tries)
+if tries < 3: {
+  goto again
+}
+print("done after", tries)
+
+# leave nested loops at once
+for (i:1,5,i++): {
+  for (j:1,5,j++): {
+    if i * j == 6: {
+      goto found
+    }
+  }
+}
+label found:
+print("found i*j == 6")

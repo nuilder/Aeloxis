@@ -1,0 +1,11 @@
+# a library file: only declarations (pub / scr / con / function). The main file loads it.
+# No in: lines needed here for the build (the main file decides), but they are fine for the IDE check.
+in:os
+
+pub total = 0
+scr step = 5
+
+function add(n) {
+    self.total = self.total + (n * self.step)
+    return self.total
+}

@@ -1,0 +1,17 @@
+in:os
+
+pub counter = {
+	pub count = 10
+	scr step = 2
+	function bump() {
+		self.count = self.count + self.step
+		return self.count
+	}
+}
+print(counter|bump())          # 12
+
+scr w = {}
+w:[1] = 5
+if not w[3] {
+	print("slot 3 has no value")
+}

@@ -1,0 +1,10 @@
+# Decimal numbers and physics (in:math, in:wave)
+in:os
+in:math
+in:wave
+pub a = 1.5
+pub b = 2.25
+f_print(f_add(a, b), 3)          # 3.750
+pub e = 1.6e-3
+f_print(f_mul(e, 2.0), 4)        # 0.0032
+f_print(f_sqrt(2.0), 10)         # 1.4142135624
