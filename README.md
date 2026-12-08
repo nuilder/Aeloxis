@@ -32,8 +32,9 @@ We also welcome **co-development**: if you want to build a part together (a back
 - **Every core with one block:** `hardware:cpu:core:do.all { ... }`.
 - **No OS needed:** leave out `in:os` and the program never touches an OS.
 
-Speed example (measured on one machine, no comparison with other languages is claimed):
-50 million function calls in a loop run in about 156 ms. Source: [`source/payload/examples/showcase/`](source/payload/examples/showcase).
+Speed, measured honestly ([source/bench/RESULTS.md](source/bench/RESULTS.md)): against gcc -O2 on 7 programs, Aeloxis is **1.0x to 5.3x slower**
+(equal on a division-bound loop, 1.5x on a sieve, 3.6x to 5.3x on tight integer loops, recursion and matrix multiply). It does not beat C; making the gap smaller is the next job.
+Example: 50 million function calls in a loop run in about 156 ms. Source: [`source/payload/examples/showcase/`](source/payload/examples/showcase).
 
 Note: the assembling step is still done by fasmg today. Photon, our own assembler, is in progress and not part of 1.0. Parallel work in 1.0: `hardware:cpu:core:do.all { }` ; `thread:` blocks are planned for 1.1.
 

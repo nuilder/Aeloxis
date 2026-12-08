@@ -1,0 +1,21 @@
+in:os
+scr n = 300
+scr a = alloc(n * n * 8)
+scr b = alloc(n * n * 8)
+scr c = alloc(n * n * 8)
+for (i:0,299,i++): {
+  for (j:0,299,j++): {
+    pokeq(a, (i * n) + j, i + j)
+    pokeq(b, (i * n) + j, i - j)
+  }
+}
+for (i:0,299,i++): {
+  for (j:0,299,j++): {
+    scr s = 0
+    for (k:0,299,k++): {
+      s = s + (peekq(a, (i * n) + k) * peekq(b, (k * n) + j))
+    }
+    pokeq(c, (i * n) + j, s)
+  }
+}
+print(peekq(c, (123 * n) + 45))

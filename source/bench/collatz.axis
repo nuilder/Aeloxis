@@ -1,0 +1,21 @@
+in:os
+scr best = 0
+scr bestn = 0
+for (n:1,2000000,n++): {
+  scr x = n
+  scr steps = 0
+  while x != 1: {
+    if (x % 2) == 0: {
+      x = x / 2
+    } else: {
+      x = (x * 3) + 1
+    }
+    steps = steps + 1
+  }
+  if steps > best: {
+    best = steps
+    bestn = n
+  }
+}
+print(bestn)
+print(best)

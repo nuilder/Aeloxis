@@ -9,3 +9,14 @@ source/installer/*.exe
 source/installer/payload.zip
 source/payload.zip
 source/inc/
+bench/*.elf
+bench/*.asm
+bench/*.err
+bench/c_loop_sum
+bench/c_fib
+bench/c_sieve
+bench/c_collatz
+bench/c_harmonic
+bench/c_mandel
+bench/c_matmul
+bench/table.md

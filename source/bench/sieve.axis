@@ -1,0 +1,15 @@
+in:os
+scr n = 20000000
+scr p = alloc(n + 1)
+scr count = 0
+for (i:2,n,i++): {
+  if peek(p, i) == 0: {
+    count = count + 1
+    scr j = i * i
+    while j <= n: {
+      poke(p, j, 1)
+      j = j + i
+    }
+  }
+}
+print(count)
