@@ -5,6 +5,16 @@ IDE and setup written in C.
 
 ![Aeloxis demo](docs/demo.gif)
 
+## About this project
+
+Aeloxis is a **hobby project made for fun**. The question behind it: *what can an assembler-style language do, if you push it?*
+The compiler, the IDE, the packages and the tests were **written by an AI (Claude, by Anthropic)**, directed by the author (nuilder),
+and **tested by a group of people** who tried it, broke it and sent bug reports (the 1.0.1 release is the answer to one of those reviews).
+
+So please read it as an experiment, not as a finished product: it is fast on the loops we measured, it has sharp edges
+(see "honest design limits" in `source/payload/docs/LANGUAGE.txt`), and the Windows parts were written but not all run on real Windows.
+Bug reports, wild ideas and pull requests are welcome.
+
 ## What makes it different
 
 - **Assembler speed, Lua-easy syntax.** `while`, `for`, `function`, `if`, no types to declare, no header files.
@@ -19,7 +29,7 @@ Speed example (measured on one machine, no comparison with other languages is cl
 
 Note: the assembling step is still done by fasmg today. Photon, our own assembler, is in progress and not part of 1.0. Parallel work in 1.0: `hardware:cpu:core:do.all { }` ; `thread:` blocks are planned for 1.1.
 
-**Aeloxis is open source (Apache-2.0).** This repository has the full source (compiler, IDE, setup, packages, tests) and the ready-made release.
+**Aeloxis is open source (MIT).** This repository has the full source (compiler, IDE, setup, packages, tests) and the ready-made release.
 
 ## Download
 
@@ -74,6 +84,7 @@ Issues and pull requests are welcome. Please run `sh test/run_all.sh` first (the
 
 ## License
 
-[Apache License 2.0](LICENSE). You may use, modify and redistribute it, including commercially, as long as you keep the copyright notice, the
-[NOTICE](NOTICE) file and the license text, and say what you changed. fasmg/fasm2 in `tc/` belong to Tomasz Grysztar and keep their own terms.
-Programs you compile with Aeloxis are yours.
+[MIT License](LICENSE): everyone may take the code and do what they like with it (use, change, rename, sell, build something else from it).
+The only thing we ask is the MIT condition: **keep the copyright notice and say where it came from** ("based on Aeloxis by nuilder,
+https://github.com/nuilder/aeloxis"). Programs you compile with Aeloxis are yours, no credit needed.
+fasmg/fasm2 in `source/tc/` belong to Tomasz Grysztar and keep their own terms (see [NOTICE](NOTICE)).
