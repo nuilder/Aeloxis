@@ -2002,6 +2002,43 @@ cg_fx_try:
 ; cg_divop(rdi = BINOP) : หาร/เศษ แบบปลอดภัย  หารด้วย 0 -> _aeloxis_div_zero (ไม่ปล่อยให้ CPU ล้ม)
 ;   x / -1 และ x % -1 ไม่ใช้ idiv (INT_MIN / -1 ทำให้ CPU ล้มเหมือนกัน) : x / -1 = -x , x % -1 = 0
 cg_divop:
+    cmp dword [cg_noopt], 0
+    jne .plain
+    mov rax, [rdi+24]
+    test rax, rax
+    jz .plain
+    cmp dword [rax], N_NUM
+    jne .plain
+    mov ecx, [rax+16]             ; only plain decimal digits, at most 9 : K is known when fasmg assembles it
+    test ecx, ecx
+    jz .plain
+    cmp ecx, 9
+    ja .plain
+    mov rsi, [rax+8]
+    xor edx, edx
+.dg:
+    movzx r8d, byte [rsi+rdx]
+    sub r8d, '0'
+    cmp r8d, 9
+    ja .plain
+    inc edx
+    cmp edx, ecx
+    jb .dg
+    push rax
+    cmp qword [rdi+8], OP_MOD
+    je .km
+    emit '  ir_divk '
+    jmp .kv
+.km:
+    emit '  ir_modk '
+.kv:
+    pop rax
+    mov rsi, [rax+8]
+    mov edx, [rax+16]
+    call print_slice
+    call print_nl
+    ret
+.plain:
     cmp qword [rdi+8], OP_MOD
     je .m
     emit '  ir_div',10

@@ -69,6 +69,12 @@ L1:
 	idiv ecx
 L2:
 end macro
+macro ir_divk v
+	ir_div
+end macro
+macro ir_modk v
+	ir_mod
+end macro
 macro ir_mod
 	local L1, L2
 	test ecx, ecx

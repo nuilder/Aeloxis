@@ -101,6 +101,79 @@ L1:
 	mov rax, rdx
 L2:
 end macro
+; x / K and x % K for a decimal constant K (2 .. 2^31-1) : no idiv.  rcx already holds K (used when K is outside that range).
+;   K = 2^k : shifts.  other K : multiply by a magic number (Granlund-Montgomery, signed, 64 bit), computed here by fasmg.
+macro ir_divk v
+	local l, m, p
+	if v < 2 | v > 2147483647
+		ir_div
+	else if v and (v - 1) = 0
+		l = 0
+		while (1 shl l) < v
+			l = l + 1
+		end while
+		mov rcx, rax
+		sar rcx, 63
+		shr rcx, 64 - l
+		add rax, rcx
+		sar rax, l
+	else
+		l = 0
+		while (1 shl l) < v
+			l = l + 1
+		end while
+		m = (1 shl (63 + l)) / v + 1 - (1 shl 64)
+		mov rcx, rax
+		mov rdx, m
+		mov rax, rdx
+		imul rcx
+		add rdx, rcx
+		if l > 1
+			sar rdx, l - 1
+		end if
+		mov rax, rcx
+		sar rax, 63
+		sub rdx, rax
+		mov rax, rdx
+	end if
+end macro
+macro ir_modk v
+	local l, m, p
+	if v < 2 | v > 2147483647
+		ir_mod
+	else if v and (v - 1) = 0
+		l = 0
+		while (1 shl l) < v
+			l = l + 1
+		end while
+		mov rcx, rax
+		sar rcx, 63
+		shr rcx, 64 - l
+		lea rdx, [rax + rcx]
+		and rdx, -v
+		sub rax, rdx
+	else
+		l = 0
+		while (1 shl l) < v
+			l = l + 1
+		end while
+		m = (1 shl (63 + l)) / v + 1 - (1 shl 64)
+		mov rcx, rax
+		mov rdx, m
+		mov rax, rdx
+		imul rcx
+		add rdx, rcx
+		if l > 1
+			sar rdx, l - 1
+		end if
+		mov rax, rcx
+		sar rax, 63
+		sub rdx, rax
+		imul rdx, rdx, v
+		sub rcx, rdx
+		mov rax, rcx
+	end if
+end macro
 macro ir_eq
 	cmp rax, rcx
 	sete al
@@ -879,6 +952,12 @@ L1:
 	idiv ecx
 L2:
 end macro
+macro ir_divk v
+	ir_div
+end macro
+macro ir_modk v
+	ir_mod
+end macro
 macro ir_mod
 	local L1, L2
 	test ecx, ecx
@@ -1532,6 +1611,12 @@ macro ir_div
 L1:
 	a64_sdiv 0, 0, 1
 L2:
+end macro
+macro ir_divk v
+	ir_div
+end macro
+macro ir_modk v
+	ir_mod
 end macro
 macro ir_mod
 	local L1, L2
@@ -2489,7 +2574,7 @@ L0:
   ir_jcmp_g L1
   ir_rmul3 0
   ir_constb 7
-  ir_mod
+  ir_modk 7
   ir_raddn 1
   ir_rst 1
 L2:

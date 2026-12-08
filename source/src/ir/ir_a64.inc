@@ -219,6 +219,12 @@ L1:
 	a64_sdiv 0, 0, 1
 L2:
 end macro
+macro ir_divk v
+	ir_div
+end macro
+macro ir_modk v
+	ir_mod
+end macro
 macro ir_mod
 	local L1, L2
 	a64_cbz 1, _aeloxis_div_zero
