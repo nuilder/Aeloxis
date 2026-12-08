@@ -12,4 +12,4 @@ Same algorithm in both, the answers are checked to be equal. Wall time, median o
 | mandel | 0.116 | 0.054 | 2.1x | yes |
 | matmul | 0.082 | 0.016 | 5.0x | yes |
 
-**Reading it:** gcc -O2 is faster on every program except harmonic (limited by the division, so equal). The gap is 1.5x on memory-bound code (sieve) and 3.6x to 5.3x on tight integer loops, recursion and nested loops (matmul). Aeloxis does not beat C. These are the numbers the speed plan (per-function variables in registers, bigger inlining, loop work) has to improve; every step will be measured against this table.
+**Reading it:** gcc -O2 is faster on every program except harmonic (limited by the division, so equal). The gap is about 1.6x on memory-bound code (sieve) and 3.4x to 5x on tight integer loops, recursion and nested loops (matmul). Aeloxis does not beat C. These are the numbers the speed plan (per-function variables in registers, bigger inlining, loop work) has to improve; every step will be measured against this table.
