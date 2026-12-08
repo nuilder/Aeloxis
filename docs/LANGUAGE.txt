@@ -831,3 +831,11 @@ v0.71 — protect({ ... })  =  Lua's pcall.  It runs the block ; a run-time erro
 
 v0.72 — limits removed/raised (see "Limits and overflow"): stack 4 MB -> 512 MB growing on demand, tokens x4, variables x16, functions x8, loops x4, labels x16.
         Not dynamic yet: the alloc arena (-i ARENA_MB=n, default 64), the compiler's own recursion depth for deeply nested source, protect/nosave analysis caps at 128 functions.
+
+v1.0  — the first stable release.  Everything above (v0.1 .. v0.72) is frozen as the 1.0 language.
+        Targets: Linux ELF and Windows EXE (x86-64), raw .bin (no OS), x86-32 and ARM64 (ARM64 is assembled, not run on real hardware).
+        The assembling step uses fasmg.  Photon (our own assembler) is in progress and is NOT part of 1.0.
+        Not in 1.0 (planned): thread: blocks / cpu(thread.run(...)) / wait(...)  -> `thread:` gives a compile error now, use hardware:cpu:core:do.all { }.
+        Honest notes: the Windows paths (protect crash handler, stack, multicore) are written but were not run on real Windows.
+        The alloc arena is fixed (default 64 MB, -i ARENA_MB=n).  test/ir_equiv_test compares with an old baseline and fails (known, unrelated to the language).
+        Speed: measured only against our own earlier versions and gcc on a few loops (see v0.68-v0.70) ; no general "faster than C" claim.

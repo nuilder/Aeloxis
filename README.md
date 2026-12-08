@@ -17,7 +17,7 @@ IDE and setup written in C.
 Speed example (measured on one machine, no comparison with other languages is claimed):
 50 million function calls in a loop run in about 156 ms. Source: `examples/showcase/`.
 
-Note: the assembling step is still done by fasmg today. Photon, our own assembler, is in progress and not used yet.
+Note: the assembling step is still done by fasmg today. Photon, our own assembler, is in progress and not part of 1.0. Parallel work in 1.0: `hardware:cpu:core:do.all { }` ; `thread:` blocks are planned for 1.1.
 
 This repository contains the **binary release only** (compiler, IDE, setup,
 packages, docs, examples). The source code is not published.
@@ -26,8 +26,8 @@ packages, docs, examples). The source code is not published.
 
 | OS | File |
 |---|---|
-| Windows (setup) | [aeloxis-setup-windows-v0.72.zip](downloads/aeloxis-setup-windows-v0.72.zip?raw=true) : unzip, run `aeloxis-setup.exe` |
-| Linux x64 | [aeloxis-linux-x64-v0.72.tar.gz](downloads/aeloxis-linux-x64-v0.72.tar.gz?raw=true) : `tar xzf`, then `sh aeloxis-linux-v0.72/linux/install.sh` |
+| Windows (setup) | [aeloxis-setup-windows-v1.0.zip](downloads/aeloxis-setup-windows-v1.0.zip?raw=true) : unzip, run `aeloxis-setup.exe` |
+| Linux x64 | [aeloxis-linux-x64-v1.0.tar.gz](downloads/aeloxis-linux-x64-v1.0.tar.gz?raw=true) : `tar xzf`, then `sh aeloxis-linux-v1.0/linux/install.sh` |
 
 ## Quick start
 
