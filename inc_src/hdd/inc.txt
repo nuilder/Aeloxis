@@ -1,0 +1,188 @@
+name: hdd
+desc: hard disk / SATA SSD in legacy ATA mode (PIO, LBA28): identify, read and write sectors
+hint: controls an ATA disk through its I/O ports (primary 0x1F0, secondary 0x170). Runs in ring 0 (bare metal: .bin .efi .sys .rom .img), not in a normal Windows/Linux program
+doc ata_id(base, drive, buf)          IDENTIFY the disk: 512 bytes into buf. Result 0 = ok, else status+256 (no disk / error)
+doc ata_read(base, drive, lba, buf)   read 1 sector (512 bytes) at LBA lba into raw address buf. 0 = ok
+doc ata_write(base, drive, lba, buf)  write 1 sector from raw address buf, then flush the cache. 0 = ok
+doc ata_status(base)                  the status byte (0x80 busy, 0x08 data ready, 0x01 error)
+doc ata_reset(ctl)                    software-reset the channel (ctl = 0x3F6 primary / 0x376 secondary)
+doc ident_sectors(buf)                number of LBA28 sectors from an IDENTIFY block
+doc ident_word(buf, i)                word i (0..255) of an IDENTIFY block
+cmd ata_status 1 cpu
+  mov edx, eax
+  add edx, 7
+  in al, dx
+  movzx eax, al
+cmd ata_reset 1 cpu
+  mov edx, eax
+  mov al, 4
+  out dx, al
+  in al, dx
+  in al, dx
+  in al, dx
+  in al, dx
+  xor eax, eax
+  out dx, al
+  xor eax, eax
+cmd ident_sectors 1 cpu
+  mov eax, [rax+120]
+cmd ident_word 2 cpu
+  movzx eax, word [rax+rcx*2]
+cmd ata_id 3 cpu
+  cld
+  mov r8, rdx
+  mov r9d, eax
+  mov r11d, ecx
+  shl r11d, 4
+  or r11d, 0A0h
+  lea edx, [r9+6]
+  mov eax, r11d
+  out dx, al
+  lea edx, [r9+7]
+  mov al, 0ECh
+  out dx, al
+  mov ecx, 4000000
+  @@:
+  in al, dx
+  mov ah, al
+  and ah, 0A9h
+  cmp ah, 08h
+  je @f
+  test al, 21h
+  jnz @f
+  dec ecx
+  jnz @b
+  @@:
+  movzx r10d, al
+  mov r11d, r10d
+  and r11d, 0A9h
+  xor ecx, ecx
+  mov eax, 256
+  cmp r11d, 08h
+  cmove ecx, eax
+  mov rdi, r8
+  mov edx, r9d
+  rep insw
+  xor eax, eax
+  cmp r11d, 08h
+  lea r11d, [r10+100h]
+  cmovne eax, r11d
+cmd ata_read 4 cpu
+  cld
+  mov r9d, eax
+  mov r10d, edx
+  mov r11d, ecx
+  lea edx, [r9+6]
+  mov eax, r10d
+  shr eax, 24
+  and eax, 0Fh
+  shl r11d, 4
+  or eax, r11d
+  or eax, 0E0h
+  out dx, al
+  lea edx, [r9+2]
+  mov al, 1
+  out dx, al
+  lea edx, [r9+3]
+  mov eax, r10d
+  out dx, al
+  lea edx, [r9+4]
+  shr eax, 8
+  out dx, al
+  lea edx, [r9+5]
+  shr eax, 8
+  out dx, al
+  lea edx, [r9+7]
+  mov al, 20h
+  out dx, al
+  mov ecx, 4000000
+  @@:
+  in al, dx
+  mov ah, al
+  and ah, 0A9h
+  cmp ah, 08h
+  je @f
+  test al, 21h
+  jnz @f
+  dec ecx
+  jnz @b
+  @@:
+  movzx r10d, al
+  mov r11d, r10d
+  and r11d, 0A9h
+  xor ecx, ecx
+  mov eax, 256
+  cmp r11d, 08h
+  cmove ecx, eax
+  mov rdi, r8
+  mov edx, r9d
+  rep insw
+  xor eax, eax
+  cmp r11d, 08h
+  lea r11d, [r10+100h]
+  cmovne eax, r11d
+cmd ata_write 4 cpu
+  cld
+  mov r9d, eax
+  mov r10d, edx
+  mov r11d, ecx
+  lea edx, [r9+6]
+  mov eax, r10d
+  shr eax, 24
+  and eax, 0Fh
+  shl r11d, 4
+  or eax, r11d
+  or eax, 0E0h
+  out dx, al
+  lea edx, [r9+2]
+  mov al, 1
+  out dx, al
+  lea edx, [r9+3]
+  mov eax, r10d
+  out dx, al
+  lea edx, [r9+4]
+  shr eax, 8
+  out dx, al
+  lea edx, [r9+5]
+  shr eax, 8
+  out dx, al
+  lea edx, [r9+7]
+  mov al, 30h
+  out dx, al
+  mov ecx, 4000000
+  @@:
+  in al, dx
+  mov ah, al
+  and ah, 0A9h
+  cmp ah, 08h
+  je @f
+  test al, 21h
+  jnz @f
+  dec ecx
+  jnz @b
+  @@:
+  movzx r10d, al
+  mov r11d, r10d
+  and r11d, 0A9h
+  xor ecx, ecx
+  mov eax, 256
+  cmp r11d, 08h
+  cmove ecx, eax
+  mov rsi, r8
+  mov edx, r9d
+  rep outsw
+  lea edx, [r9+7]
+  mov al, 0E7h
+  out dx, al
+  mov ecx, 4000000
+  @@:
+  in al, dx
+  test al, 80h
+  jz @f
+  dec ecx
+  jnz @b
+  @@:
+  xor eax, eax
+  cmp r11d, 08h
+  lea r11d, [r10+100h]
+  cmovne eax, r11d

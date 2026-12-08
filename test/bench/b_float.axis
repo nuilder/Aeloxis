@@ -1,0 +1,13 @@
+in:os
+in:time
+in:math
+pub t0 = now_ms()
+pub x float = 0.0
+pub i = 0
+while i < 200000000: {
+  x = x + (i * 0.5)
+  x = x * 0.999999
+  i++
+}
+print(x)
+print(now_ms() - t0)

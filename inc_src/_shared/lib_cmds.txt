@@ -1,0 +1,87 @@
+# ---- รับ/ส่งข้อมูลกับภาษาอื่น (ใช้ได้ทุกแพ็กเกจที่เป็นไลบรารี : py lua c lib) ----
+# ที่อยู่ (pointer) ที่ภาษาอื่นส่งมาเป็นตัวเลข 64 บิต ; ไม่มีการตรวจ (เหมือน C) : อ่านผิดที่อยู่ = โปรแกรมล้ม
+doc rd8(p)          read 1 byte at address p (0..255)
+doc rd32(p)         read 4 bytes (unsigned) at address p
+doc rd64(p)         read 8 bytes at address p
+doc wr8(p, v)       write the low byte of v at address p
+doc wr32(p, v)      write the low 4 bytes of v at address p
+doc wr64(p, v)      write 8 bytes at address p
+doc cstrlen(p)      length of the zero-terminated text at address p
+doc callc0(f)       call a function pointer f given by the other language (no arguments), result = its return value
+doc callc1(f, a)    call f(a)
+doc callc2(f, a, b) call f(a, b)
+doc callc3(f, a, b, c) call f(a, b, c)
+cmd rd8 1 none
+  movzx eax, byte [rax]
+cmd rd32 1 none
+  mov eax, dword [rax]
+cmd rd64 1 none
+  mov rax, [rax]
+cmd wr8 2 none
+  mov [rax], cl
+  xor eax, eax
+cmd wr32 2 none
+  mov [rax], ecx
+  xor eax, eax
+cmd wr64 2 none
+  mov [rax], rcx
+  xor eax, eax
+cmd cstrlen 1 none
+  mov rcx, rax
+  xor eax, eax
+  @@:
+  cmp byte [rcx+rax], 0
+  je @f
+  inc rax
+  jmp @b
+  @@:
+cmd callc0 1 none
+  mov r10, rax
+  push rbp
+  mov rbp, rsp
+  and rsp, -16
+  sub rsp, 32
+  call r10
+  mov rsp, rbp
+  pop rbp
+cmd callc1 2 none
+  mov r10, rax
+  push rbp
+  mov rbp, rsp
+  and rsp, -16
+  sub rsp, 32
+  if TARGET <> 1
+    mov rdi, rcx
+  end if
+  call r10
+  mov rsp, rbp
+  pop rbp
+cmd callc2 3 none
+  mov r10, rax
+  push rbp
+  mov rbp, rsp
+  and rsp, -16
+  sub rsp, 32
+  if TARGET <> 1
+    mov rdi, rcx
+    mov rsi, rdx
+  end if
+  call r10
+  mov rsp, rbp
+  pop rbp
+cmd callc3 4 none
+  mov r10, rax
+  push rbp
+  mov rbp, rsp
+  and rsp, -16
+  sub rsp, 32
+  if TARGET = 1
+    ; Win64: rcx, rdx, r8
+  else
+    mov rdi, rcx
+    mov rsi, rdx
+    mov rdx, r8
+  end if
+  call r10
+  mov rsp, rbp
+  pop rbp

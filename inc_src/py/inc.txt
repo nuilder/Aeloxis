@@ -1,0 +1,4 @@
+name: py
+kind: lib
+desc: library for Python (ctypes): functions become callable, pub variables readable
+hint: makes this program a library Python can load (ctypes). Build as .dll (Windows) or .o -> .so (Linux)

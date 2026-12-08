@@ -1,0 +1,33 @@
+name: holy_week
+desc: Holy Week words: palms, vigils and hymns (the same program, only the command names look different)
+hint: a word theme: the words below mean the normal commands, so  hardware:shepherd:flock:gather.all  is  hardware:cpu:core:do.all . Words of a theme cannot be used as variable names. Themes can be mixed.
+doc palm           same as  pub
+doc dust           same as  scr
+doc stone          same as  con
+doc vigil          same as  if
+doc psalm          same as  elif
+doc amen           same as  else
+doc pray           same as  while
+doc pilgrim        same as  for
+doc hymn           same as  function
+doc rise           same as  return
+doc proclaim       same as  print
+doc rest           same as  break
+doc shepherd       same as  cpu
+doc flock          same as  core
+doc gather.all     same as  do.all
+alias palm pub
+alias dust scr
+alias stone con
+alias vigil if
+alias psalm elif
+alias amen else
+alias pray while
+alias pilgrim for
+alias hymn function
+alias rise return
+alias proclaim print
+alias rest break
+alias shepherd cpu
+alias flock core
+alias gather.all do.all

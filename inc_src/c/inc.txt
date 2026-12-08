@@ -1,0 +1,4 @@
+name: c
+kind: lib
+desc: library for C / C++ / Rust / Go ...
+hint: library for C / C++ / Rust / Go ...: same as in:py

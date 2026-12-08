@@ -1,0 +1,4 @@
+name: lua
+kind: lib
+desc: library for Lua (LuaJIT ffi.load)
+hint: library for Lua (LuaJIT ffi.load): same as in:py

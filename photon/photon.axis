@@ -1,0 +1,78 @@
+# Photon driver (needs an OS only for reading / writing the files - the assembler itself is photon_core.axis, no OS).
+#   photon_test.rec  (64-byte records)  or  photon_test.asm (text)  ->  photon_test.out
+in:os
+in:io
+in:sys
+in:file
+load("photon_core.axis")
+load("photon_names.axis")
+load("photon_text.axis")
+# main: photon_test.asm (text)  or  photon_test.rec (records)  ->  photon_test.out
+# Every table is sized from the input, so big jobs only need a big arena:  fasmg ... -i ARENA_MB=1024
+scr nrec = 0
+scr buf = 0
+scr nlab = 0
+scr tsize = file_size("photon_test.asm")
+if tsize >= 0: {
+  scr src = alloc(tsize + 16)
+  file_read("photon_test.asm", src, tsize)
+  buf = alloc(((tsize / 2) + 2) * 64)
+  scr sym = alloc(32768 + (tsize * 16) + 64)
+  nrec = ph_text(src, tsize, buf, sym)
+  if nrec < 0: {
+    prints("asm error ")
+    print(ERR)
+    print(ERRLINE)
+    exit(1)
+  }
+  nlab = NLAB
+}
+else: {
+  scr size = file_size("photon_test.rec")
+  if size < 0: {
+    prints("no photon_test.asm / photon_test.rec")
+    exit(2)
+  }
+  nrec = size / 64
+  buf = alloc(size + 16)
+  file_read("photon_test.rec", buf, size)
+}
+# how much room: <= 16 bytes per record (+ fill / align), the label table from the largest label number
+scr total = 64
+scr ri = 0
+scr maxid = -1
+while ri < nrec: {
+  scr rop = peekq(buf, ri * 8)
+  total = total + 16
+  if rop == 701: {
+    total = total + peekq(buf, (ri * 8) + 1)
+  }
+  if rop == 700: {
+    total = total + peekq(buf, (ri * 8) + 1)
+  }
+  if rop == 500: {
+    if peekq(buf, (ri * 8) + 1) > maxid: {
+      maxid = peekq(buf, (ri * 8) + 1)
+    }
+  }
+  if (rop >= 501) and (rop <= 503): {
+    if peekq(buf, (ri * 8) + 2) > maxid: {
+      maxid = peekq(buf, (ri * 8) + 2)
+    }
+  }
+  ri = ri + 1
+}
+if nlab < (maxid + 1): {
+  nlab = maxid + 1
+}
+OB = alloc(total)
+LAB = alloc((8 * nlab) + 16)
+scr li = 0
+while li < nlab: {
+  pokeq(LAB, li, -1)
+  li = li + 1
+}
+JL = alloc((8 * nrec) + 16)
+scr bad = assemble(buf, nrec)
+file_write("photon_test.out", OB, OP)
+print(bad)

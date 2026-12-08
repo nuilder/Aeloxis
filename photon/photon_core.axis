@@ -1,0 +1,968 @@
+# Photon core - the x86-64 instruction ENCODER + label/jump sizing (records -> machine code).
+# NO OS: plain functions over memory blocks the caller owns (OB output, LAB, JL).  The caller declares in:mem (or in:os) itself.
+# Input  : a file of 64-byte records (8 numbers each):  op, a, b, imm, idx, scale, disp, size
+# Output : the machine code bytes.     See PHOTON_INVENTORY.txt for the plan.  Checked byte-for-byte against fasm.
+
+pub OB = 0                 # output buffer
+pub ORG = 0                # address of byte 0 (org): labels are ORG + offset
+# label references inside an instruction (set by enc, patched in enc2 once the instruction is complete):
+#   a memory displacement or an immediate >= 2^32 is a packed label:  ((label id + 1) * 2^32) + (addend + 2^31)
+pub DLAB = 0               # label id + 1 used by the displacement (0 = none)
+pub DADD = 0
+pub PFP = -1               # where its 32 bits sit in the output
+pub PRIP = 0               # 1 = [label] with no register : RIP-relative (like fasm in use64)
+pub ILAB = 0               # label id + 1 used by the immediate (its 32 bits are the last 4 bytes of the instruction)
+pub IADD = 0
+pub FLG = 0                # op flags (op + 65536: the immediate is a packed label ; op + 131072: the displacement is one)
+pub OP = 0                 # bytes written
+
+function eb(v): {
+  poke(OB, OP, band(v, 255))
+  OP = OP + 1
+}
+function ed(v): {
+  eb(v)
+  eb(shr(v, 8))
+  eb(shr(v, 16))
+  eb(shr(v, 24))
+}
+function eq(v): {
+  ed(v)
+  ed(shr(v, 32))
+}
+function fits8(v): {
+  return (v >= -128) and (v <= 127)
+}
+function fits32(v): {
+  return (v >= -2147483648) and (v <= 2147483647)
+}
+
+# REX prefix: w = 64-bit operand, r = ModRM.reg, x = SIB.index, b = ModRM.rm / SIB.base / opcode reg
+# force = emit even if empty (byte registers spl bpl sil dil)
+function rex(w, r, x, b, force): {
+  scr v = 64 + shl(w, 3) + shl(band(shr(r, 3), 1), 2) + shl(band(shr(x, 3), 1), 1) + band(shr(b, 3), 1)
+  if (v != 64) or (force != 0): {
+    eb(v)
+  }
+}
+function modrm_rr(r, m): {
+  eb(192 + shl(band(r, 7), 3) + band(m, 7))
+}
+# ModRM (+SIB +disp) for  [base + idx*scale + disp]   (idx < 0 = none)
+function modrm_mem(r, base, idx, scale, disp): {
+  if (base < 0) and (idx < 0) and (DLAB != 0): {      # [label] : RIP-relative, patched when the instruction ends
+    eb(shl(band(r, 7), 3) + 5)
+    PFP = OP
+    PRIP = 1
+    ed(0)
+    return 0
+  }
+  if base < 0: {                     # [idx*scale + disp32]  (no base register)
+    eb(shl(band(r, 7), 3) + 4)
+    scr s0 = 0
+    if scale == 2: {
+      s0 = 1
+    }
+    elif scale == 4: {
+      s0 = 2
+    }
+    elif scale == 8: {
+      s0 = 3
+    }
+    eb(shl(s0, 6) + shl(band(idx, 7), 3) + 5)
+    if DLAB != 0: {
+      PFP = OP
+    }
+    ed(disp)
+    return 0
+  }
+  scr need_sib = 0
+  if (idx >= 0) or (band(base, 7) == 4): {
+    need_sib = 1
+  }
+  scr md = 2
+  if (disp == 0) and (band(base, 7) != 5): {
+    md = 0
+  }
+  elif fits8(disp): {
+    md = 1
+  }
+  scr rm = band(base, 7)
+  if need_sib == 1: {
+    rm = 4
+  }
+  eb(shl(md, 6) + shl(band(r, 7), 3) + rm)
+  if need_sib == 1: {
+    scr ss = 0
+    if scale == 2: {
+      ss = 1
+    }
+    elif scale == 4: {
+      ss = 2
+    }
+    elif scale == 8: {
+      ss = 3
+    }
+    scr ix = 4
+    if idx >= 0: {
+      ix = band(idx, 7)
+    }
+    eb(shl(ss, 6) + shl(ix, 3) + band(base, 7))
+  }
+  if md == 1: {
+    eb(disp)
+  }
+  elif md == 2: {
+    if DLAB != 0: {
+      PFP = OP
+    }
+    ed(disp)
+  }
+}
+function nz(r): {                    # a missing base register counts as 0 in REX.B
+  if r < 0: {
+    return 0
+  }
+  return r
+}
+function xbit(idx): {                 # REX.X source: an absent index counts as 0
+  if idx < 0: {
+    return 0
+  }
+  return idx
+}
+function wbit(size): {
+  if size == 8: {
+    return 1
+  }
+  return 0
+}
+
+# ---------------- 8 / 16 bit operands (size 1 / 2) and the movzx / movsx family ----------------
+function ew(v): {
+  eb(v)
+  eb(shr(v, 8))
+}
+function low4(r): {                                   # byte registers spl bpl sil dil need a REX prefix
+  return (r >= 4) and (r < 8)
+}
+# one-register / shift forms with size 1 or 2
+function enc_small1(op, a, imm, sz): {
+  scr lb = 1
+  if sz == 1: {
+    lb = 0
+  }
+  if sz == 2: {
+    eb(102)
+  }
+  rex(0, 0, 0, a, (sz == 1) and low4(a))
+  if (op >= 202) and (op <= 209): {
+    scr ext = 5
+    scr opc = 247 - (1 - lb)
+    if op == 202: {
+      ext = 3
+    }
+    elif op == 203: {
+      ext = 2
+    }
+    elif op == 204: {
+      ext = 0
+      opc = 255 - (1 - lb)
+    }
+    elif op == 205: {
+      ext = 1
+      opc = 255 - (1 - lb)
+    }
+    elif op == 206: {
+      ext = 7
+    }
+    elif op == 207: {
+      ext = 6
+    }
+    elif op == 208: {
+      ext = 4
+    }
+    eb(opc)
+    modrm_rr(ext, a)
+    return 0
+  }
+  scr e = 4                                          # shifts
+  if (op == 218) or (op == 221): {
+    e = 5
+  }
+  if (op == 219) or (op == 222): {
+    e = 7
+  }
+  if op >= 220: {
+    eb(210 + lb)
+    modrm_rr(e, a)
+    return 0
+  }
+  if imm == 1: {
+    eb(208 + lb)
+    modrm_rr(e, a)
+    return 0
+  }
+  eb(192 + lb)
+  modrm_rr(e, a)
+  eb(imm)
+  return 0
+}
+# ALU / test / mov forms with size 1 or 2  (families 100..199, same numbering as the 32/64 bit ones)
+function enc_small(op, a, b, imm, idx, sc, disp, sz): {
+  if ((op >= 202) and (op <= 209)) or ((op >= 217) and (op <= 222)): {
+    return enc_small1(op, a, imm, sz)
+  }
+  if (op < 100) or (op >= 200): {
+    return 1
+  }
+  scr f = (op - 100) / 20
+  scr k = (op - 100) - (f * 20)
+  scr lb = 1
+  if sz == 1: {
+    lb = 0
+  }
+  if sz == 2: {
+    eb(102)
+  }
+  scr bytef = 0
+  if sz == 1: {
+    bytef = 1
+  }
+  if f == 0: {                                       # r, r
+    rex(0, b, 0, a, (bytef == 1) and (low4(a) or low4(b)))
+    if k == 8: {
+      eb(132 + lb)
+    }
+    elif k == 9: {
+      eb(136 + lb)
+    }
+    else: {
+      eb((k * 8) + lb)
+    }
+    modrm_rr(b, a)
+    return 0
+  }
+  if f == 1: {                                       # r, imm
+    rex(0, 0, 0, a, (bytef == 1) and low4(a))
+    if k == 9: {
+      if bytef == 1: {
+        eb(176 + band(a, 7))
+        eb(imm)
+      }
+      else: {
+        eb(184 + band(a, 7))
+        ew(imm)
+      }
+      return 0
+    }
+    if k == 8: {
+      if a == 0: {
+        eb(168 + lb)
+      }
+      else: {
+        eb(246 + lb)
+        modrm_rr(0, a)
+      }
+      if bytef == 1: {
+        eb(imm)
+      }
+      else: {
+        ew(imm)
+      }
+      return 0
+    }
+    if bytef == 1: {
+      if a == 0: {
+        eb((k * 8) + 4)
+      }
+      else: {
+        eb(128)
+        modrm_rr(k, a)
+      }
+      eb(imm)
+      return 0
+    }
+    if fits8(imm): {
+      eb(131)
+      modrm_rr(k, a)
+      eb(imm)
+    }
+    elif a == 0: {
+      eb((k * 8) + 5)
+      ew(imm)
+    }
+    else: {
+      eb(129)
+      modrm_rr(k, a)
+      ew(imm)
+    }
+    return 0
+  }
+  if f == 2: {                                       # r, [mem]
+    if (bytef == 1) and (k >= 10): {
+      return 1
+    }
+    rex(0, a, xbit(idx), nz(b), (bytef == 1) and low4(a))
+    if k == 9: {
+      eb(138 + lb)
+    }
+    elif k == 10: {
+      eb(141)
+    }
+    elif k == 11: {
+      eb(15)
+      eb(175)
+    }
+    else: {
+      eb((k * 8) + 2 + lb)
+    }
+    modrm_mem(a, b, idx, sc, disp)
+    return 0
+  }
+  if f == 3: {                                       # [mem], r
+    rex(0, a, xbit(idx), nz(b), (bytef == 1) and low4(a))
+    if k == 8: {
+      eb(132 + lb)
+    }
+    elif k == 9: {
+      eb(136 + lb)
+    }
+    else: {
+      eb((k * 8) + lb)
+    }
+    modrm_mem(a, b, idx, sc, disp)
+    return 0
+  }
+  if f == 4: {                                       # [mem], imm
+    rex(0, 0, xbit(idx), nz(b), 0)
+    if bytef == 1: {
+      if k == 9: {
+        eb(198)
+        modrm_mem(0, b, idx, sc, disp)
+      }
+      elif k == 8: {
+        eb(246)
+        modrm_mem(0, b, idx, sc, disp)
+      }
+      else: {
+        eb(128)
+        modrm_mem(k, b, idx, sc, disp)
+      }
+      eb(imm)
+      return 0
+    }
+    if k == 9: {
+      eb(199)
+      modrm_mem(0, b, idx, sc, disp)
+      ew(imm)
+    }
+    elif k == 8: {
+      eb(247)
+      modrm_mem(0, b, idx, sc, disp)
+      ew(imm)
+    }
+    elif fits8(imm): {
+      eb(131)
+      modrm_mem(k, b, idx, sc, disp)
+      eb(imm)
+    }
+    else: {
+      eb(129)
+      modrm_mem(k, b, idx, sc, disp)
+      ew(imm)
+    }
+    return 0
+  }
+  return 1
+}
+
+# one record at address p
+function enc(p): {
+  scr op = band(peekq(p, 0), 65535)
+  scr a = peekq(p, 1)
+  scr b = peekq(p, 2)
+  scr imm = peekq(p, 3)
+  scr idx = peekq(p, 4)
+  scr sc = peekq(p, 5)
+  scr disp = peekq(p, 6)
+  scr sz = peekq(p, 7)
+  scr w = wbit(sz)
+  scr k = 0
+  DLAB = 0
+  ILAB = 0
+  PFP = -1
+  PRIP = 0
+  if band(FLG, 2) != 0: {              # a label in the address: size choices use a fixed dummy value (32-bit field)
+    DLAB = shr(disp, 32)
+    DADD = band(disp, 4294967295) - 2147483648
+    disp = 65536
+  }
+  if band(FLG, 1) != 0: {              # a label as the immediate: 32-bit field
+    ILAB = shr(imm, 32)
+    IADD = band(imm, 4294967295) - 2147483648
+    imm = 65536
+  }
+  if (sc == 1) and (idx >= 0) and (b == 5) and (idx != 5): {        # fasm: [rbp+rcx*1] = [rcx+rbp*1]
+    scr t = b
+    b = idx
+    idx = t
+  }
+  if (sc == 1) and (idx == 5) and (b == 5) and (not fits8(disp)): {              # fasm: [rbp+rbp*1] = [rbp*2]
+    sc = 2
+    b = -1
+  }
+
+  if (sz == 1) or (sz == 2): {
+    if (op < 224) or (op > 232): {
+      return enc_small(op, a, b, imm, idx, sc, disp, sz)
+    }
+  }
+
+  # ---------- ALU / test / mov / lea / imul :  families of 20
+  if (op >= 100) and (op < 120): {                      # r, r      (a = dst, b = src)
+    k = op - 100
+    rex(w, b, 0, a, 0)
+    if k == 8: {
+      eb(133)
+    }
+    elif k == 9: {
+      eb(137)
+    }
+    else: {
+      eb(k * 8 + 1)
+    }
+    modrm_rr(b, a)
+    return 0
+  }
+  if (op >= 120) and (op < 140): {                      # r, imm
+    k = op - 120
+    if k == 9: {
+      if w == 0: {
+        rex(0, 0, 0, a, 0)
+        eb(184 + band(a, 7))
+        ed(imm)
+        return 0
+      }
+      rex(w, 0, 0, a, 0)
+      eb(199)
+      modrm_rr(0, a)
+      ed(imm)
+      return 0
+    }
+    if k == 8: {
+      rex(w, 0, 0, a, 0)
+      if a == 0: {
+        eb(169)
+      }
+      else: {
+        eb(247)
+        modrm_rr(0, a)
+      }
+      ed(imm)
+      return 0
+    }
+    rex(w, 0, 0, a, 0)
+    if fits8(imm): {
+      eb(131)
+      modrm_rr(k, a)
+      eb(imm)
+    }
+    elif a == 0: {
+      eb(k * 8 + 5)
+      ed(imm)
+    }
+    else: {
+      eb(129)
+      modrm_rr(k, a)
+      ed(imm)
+    }
+    return 0
+  }
+  if (op >= 140) and (op < 160): {                      # r, [mem]   (a = reg, b = base)
+    k = op - 140
+    rex(w, a, xbit(idx), nz(b), 0)
+    if k == 9: {
+      eb(139)
+    }
+    elif k == 10: {
+      eb(141)
+    }
+    elif k == 11: {
+      eb(15)
+      eb(175)
+    }
+    else: {
+      eb(k * 8 + 3)
+    }
+    modrm_mem(a, b, idx, sc, disp)
+    return 0
+  }
+  if (op >= 160) and (op < 180): {                      # [mem], r   (a = reg, b = base)
+    k = op - 160
+    rex(w, a, xbit(idx), nz(b), 0)
+    if k == 8: {
+      eb(133)
+    }
+    elif k == 9: {
+      eb(137)
+    }
+    else: {
+      eb(k * 8 + 1)
+    }
+    modrm_mem(a, b, idx, sc, disp)
+    return 0
+  }
+  if (op >= 180) and (op < 200): {                      # [mem], imm (b = base)
+    k = op - 180
+    rex(w, 0, xbit(idx), nz(b), 0)
+    if k == 9: {
+      eb(199)
+      modrm_mem(0, b, idx, sc, disp)
+      ed(imm)
+    }
+    elif k == 8: {
+      eb(247)
+      modrm_mem(0, b, idx, sc, disp)
+      ed(imm)
+    }
+    elif fits8(imm): {
+      eb(131)
+      modrm_mem(k, b, idx, sc, disp)
+      eb(imm)
+    }
+    else: {
+      eb(129)
+      modrm_mem(k, b, idx, sc, disp)
+      ed(imm)
+    }
+    return 0
+  }
+
+  # ---------- one register
+  if op == 200: {                                    # push r
+    rex(0, 0, 0, a, 0)
+    eb(80 + band(a, 7))
+    return 0
+  }
+  if op == 201: {                                    # pop r
+    rex(0, 0, 0, a, 0)
+    eb(88 + band(a, 7))
+    return 0
+  }
+  if (op >= 202) and (op <= 209): {                      # neg not inc dec idiv div mul imul1
+    rex(w, 0, 0, a, 0)
+    if op == 204: {
+      eb(255)
+      modrm_rr(0, a)
+    }
+    elif op == 205: {
+      eb(255)
+      modrm_rr(1, a)
+    }
+    else: {
+      eb(247)
+      if op == 202: {
+        modrm_rr(3, a)
+      }
+      elif op == 203: {
+        modrm_rr(2, a)
+      }
+      elif op == 206: {
+        modrm_rr(7, a)
+      }
+      elif op == 207: {
+        modrm_rr(6, a)
+      }
+      elif op == 208: {
+        modrm_rr(4, a)
+      }
+      else: {
+        modrm_rr(5, a)
+      }
+    }
+    return 0
+  }
+  if (op == 210) or (op == 211): {                       # call r / jmp r
+    rex(0, 0, 0, a, 0)
+    eb(255)
+    if op == 210: {
+      modrm_rr(2, a)
+    }
+    else: {
+      modrm_rr(4, a)
+    }
+    return 0
+  }
+  if op == 212: {                                    # push imm
+    if fits8(imm): {
+      eb(106)
+      eb(imm)
+    }
+    else: {
+      eb(104)
+      ed(imm)
+    }
+    return 0
+  }
+  if op == 213: {                                    # setcc r8   (a = reg, imm = cc)
+    rex(0, 0, 0, a, (a >= 4) and (a < 8))
+    eb(15)
+    eb(144 + imm)
+    modrm_rr(0, a)
+    return 0
+  }
+  if op == 214: {                                    # movzx r64, r8   (a = dst, b = src byte reg)
+    rex(w, a, 0, b, (b >= 4) and (b < 8))
+    eb(15)
+    eb(182)
+    modrm_rr(a, b)
+    return 0
+  }
+  if op == 216: {                                    # mov r64, imm64  (fasm: fits signed 32 -> C7 ; else imm64)
+    if fits32(imm): {
+      rex(1, 0, 0, a, 0)
+      eb(199)
+      modrm_rr(0, a)
+      ed(imm)
+    }
+    else: {
+      rex(1, 0, 0, a, 0)
+      eb(184 + band(a, 7))
+      eq(imm)
+    }
+    return 0
+  }
+  if (op >= 217) and (op <= 219): {                      # shl / shr / sar  r, imm8
+    rex(w, 0, 0, a, 0)
+    if imm == 1: {
+      eb(209)
+    }
+    else: {
+      eb(193)
+    }
+    if op == 217: {
+      modrm_rr(4, a)
+    }
+    elif op == 218: {
+      modrm_rr(5, a)
+    }
+    else: {
+      modrm_rr(7, a)
+    }
+    if imm != 1: {
+      eb(imm)
+    }
+    return 0
+  }
+  if (op >= 220) and (op <= 222): {                      # shl / shr / sar  r, cl
+    rex(w, 0, 0, a, 0)
+    eb(211)
+    if op == 220: {
+      modrm_rr(4, a)
+    }
+    elif op == 221: {
+      modrm_rr(5, a)
+    }
+    else: {
+      modrm_rr(7, a)
+    }
+    return 0
+  }
+  if op == 223: {                                    # cmovcc r, r   (a = dst, b = src, imm = cc)
+    rex(w, a, 0, b, 0)
+    eb(15)
+    eb(64 + imm)
+    modrm_rr(a, b)
+    return 0
+  }
+
+  # ---------- movzx / movsx / movsxd  (a = dst, sz = dst size 8 / 4 / 2)
+  #   224 movzx r,[byte]   225 movzx r,[word]   226 movzx r,r16   227 movsx r,[byte]   228 movsx r,[word]
+  #   229 movsxd r64,[dword]   230 movsx r,r8   231 movsx r,r16   232 movsxd r64,r32
+  if (op >= 224) and (op <= 232): {
+    if sz == 2: {
+      eb(102)
+    }
+    scr w2 = 0
+    if sz == 8: {
+      w2 = 1
+    }
+    scr rm = (op == 224) or (op == 225) or (op == 227) or (op == 228) or (op == 229)
+    if rm: {
+      rex(w2, a, xbit(idx), nz(b), 0)
+    }
+    else: {
+      rex(w2, a, 0, b, (op == 230) and low4(b))
+    }
+    if op == 224: {
+      eb(15)
+      eb(182)
+    }
+    elif (op == 225) or (op == 226): {
+      eb(15)
+      eb(183)
+    }
+    elif (op == 227) or (op == 230): {
+      eb(15)
+      eb(190)
+    }
+    elif (op == 228) or (op == 231): {
+      eb(15)
+      eb(191)
+    }
+    else: {
+      eb(99)
+    }
+    if rm: {
+      modrm_mem(a, b, idx, sc, disp)
+    }
+    else: {
+      modrm_rr(a, b)
+    }
+    return 0
+  }
+
+  # ---------- no operand
+  if op == 300: {
+    eb(195)
+    return 0
+  }
+  if op == 301: {
+    eb(72)
+    eb(153)
+    return 0
+  }
+  if op == 302: {
+    eb(153)
+    return 0
+  }
+  if op == 303: {
+    eb(244)
+    return 0
+  }
+  if op == 304: {
+    eb(204)
+    return 0
+  }
+  if op == 305: {
+    eb(15)
+    eb(5)
+    return 0
+  }
+  if op == 306: {
+    eb(201)
+    return 0
+  }
+  if op == 307: {
+    eb(144)
+    return 0
+  }
+  if op == 308: {
+    eb(252)
+    return 0
+  }
+  if op == 313: {
+    eb(205)
+    eb(imm)
+    return 0
+  }
+
+  # ---------- jumps with an explicit displacement (the number is stored as given)
+  if op == 400: {
+    eb(232)
+    ed(imm)
+    return 0
+  }
+  if op == 401: {
+    eb(233)
+    ed(imm)
+    return 0
+  }
+  if op == 402: {
+    eb(15)
+    eb(128 + a)
+    ed(imm)
+    return 0
+  }
+  if op == 403: {
+    eb(235)
+    eb(imm)
+    return 0
+  }
+  if op == 404: {
+    eb(112 + a)
+    eb(imm)
+    return 0
+  }
+  return 1
+}
+
+# ---------------- labels, jump sizing, data ----------------
+# op 500 label a        op 501 jmp label b     op 502 jcc a=cc label b     op 503 call label b
+# op 600 db a   601 dw a   602 dd a   603 dq a   op 700 align a (fill byte b)
+pub LAB = 0                # label addresses (8 bytes each)
+pub JL = 0                 # 1 = this jump already needs its long form
+pub CHANGED = 0
+pub LABCHG = 0
+pub STICKY = 0              # 0: like fasm (a jump may become short again), 1: only ever grow (always converges)
+
+function lblv(a): {                   # a packed label -> its address + addend ; a plain number stays
+  if band(FLG, 1) != 0: {
+    return peekq(LAB, shr(a, 32) - 1) + (band(a, 4294967295) - 2147483648)
+  }
+  return a
+}
+function patch32(pos, v): {
+  poke(OB, pos, band(v, 255))
+  poke(OB, pos + 1, band(shr(v, 8), 255))
+  poke(OB, pos + 2, band(shr(v, 16), 255))
+  poke(OB, pos + 3, band(shr(v, 24), 255))
+}
+
+function enc2(p, i): {
+  scr op = band(peekq(p, 0), 65535)
+  FLG = shr(peekq(p, 0), 16)
+  scr a = peekq(p, 1)
+  scr b = peekq(p, 2)
+  if op == 500: {
+    if peekq(LAB, a) != (OP + ORG): {
+      LABCHG = 1
+    }
+    pokeq(LAB, a, OP + ORG)
+    return 0
+  }
+  if (op >= 501) and (op <= 503): {
+    scr long = peekq(JL, i)
+    scr size = 2
+    scr tg0 = peekq(LAB, b)
+    if STICKY == 0: {                  # decide again every pass from the previous pass' label addresses
+      long = 0
+      if tg0 >= 0: {
+        scr r0 = tg0 - ((OP + ORG) + 2)
+        if not fits8(r0): {
+          long = 1
+        }
+      }
+      if long != peekq(JL, i): {
+        pokeq(JL, i, long)
+        CHANGED = 1
+      }
+    }
+    if op == 503: {
+      long = 1
+    }
+    if long == 1: {
+      size = 5
+      if op == 502: {
+        size = 6
+      }
+    }
+    scr tgt = peekq(LAB, b)
+    scr rel = tgt - ((OP + ORG) + size)
+    if long == 0: {
+      if (STICKY == 1) and (tgt >= 0) and (not fits8(rel)): {
+        pokeq(JL, i, 1)
+        CHANGED = 1
+      }
+      if op == 501: {
+        eb(235)
+      }
+      else: {
+        eb(112 + a)
+      }
+      eb(rel)
+      return 0
+    }
+    if op == 501: {
+      eb(233)
+    }
+    elif op == 503: {
+      eb(232)
+    }
+    else: {
+      eb(15)
+      eb(128 + a)
+    }
+    ed(rel)
+    return 0
+  }
+  if op == 600: {
+    eb(a)
+    return 0
+  }
+  if op == 601: {
+    eb(a)
+    eb(shr(a, 8))
+    return 0
+  }
+  if op == 602: {
+    ed(lblv(a))
+    return 0
+  }
+  if op == 603: {
+    eq(lblv(a))
+    return 0
+  }
+  if op == 704: {                       # org a : the next byte has address a
+    ORG = a - OP
+    return 0
+  }
+  if op == 701: {
+    scr c = 0
+    while c < a: {
+      eb(b)
+      c = c + 1
+    }
+    return 0
+  }
+  if op == 700: {
+    while band(OP, a - 1) != 0: {
+      eb(b)
+    }
+    return 0
+  }
+  scr bad = enc(p)
+  if DLAB != 0: {                       # patch the label address (previous pass' value: final once nothing moves)
+    scr dv = peekq(LAB, DLAB - 1) + DADD
+    if PRIP == 1: {
+      dv = dv - (OP + ORG)
+    }
+    patch32(PFP, dv)
+  }
+  if ILAB != 0: {
+    patch32(OP - 4, peekq(LAB, ILAB - 1) + IADD)
+  }
+  return bad
+}
+
+function run_pass(buf, n): {
+  scr i = 0
+  scr bad = 0
+  OP = 0
+  while i < n: {
+    bad = bad + enc2(buf + (i * 64), i)
+    i = i + 1
+  }
+  return bad
+}
+
+# assemble n records at buf; returns the number of unknown records
+function assemble(buf, n): {
+  scr bad = 0
+  CHANGED = 1
+  LABCHG = 1
+  scr passes = 0
+  while (CHANGED == 1) or (LABCHG == 1): {      # until no jump changes size and no label moves
+    CHANGED = 0
+    LABCHG = 0
+    bad = run_pass(buf, n)
+    passes = passes + 1
+    if (passes == 40) and (STICKY == 0): {      # not settling (rare, align): fall back to grow-only
+      STICKY = 1
+      CHANGED = 1
+    }
+  }
+  return bad
+}
+

@@ -1,0 +1,11 @@
+in:os
+in:time
+pub t0 = now_ms()
+pub s = 0
+pub i = 0
+while i < 400000000: {
+  s = s + bxor(i, shr(i, 3))
+  i++
+}
+print(s)
+print(now_ms() - t0)

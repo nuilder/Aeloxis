@@ -1,0 +1,1152 @@
+name: sec
+desc: security: SHA-256, HMAC, CRC32, ChaCha20, constant-time compare, wiping memory, true random numbers
+hint: memory and bytes work on raw addresses (alloc, peek, poke); hashes and the cipher block are exact, the random numbers come from the CPU (RDRAND). x86-64 only
+doc sha256(p, n, out)                     SHA-256 of the n bytes at address p; the 32-byte digest is written to out; returns out
+doc hmac_sha256(out, key, msg, lens)      HMAC-SHA-256 into out (32 bytes). lens = key_length * 4294967296 + message_length. returns out
+doc crc32_zip(p, n)                       CRC-32 (the zip / PNG one) of n bytes at p
+doc adler32(p, n)                         Adler-32 checksum of n bytes at p
+doc ct_eq(a, b, n)                        1 if the n bytes at a and b are the same, else 0; always looks at all n bytes (no timing leak)
+doc ct_sel(cond, a, b)                    a if cond is not 0, else b; without a jump on cond (no timing leak)
+doc mem_wipe(p, n)                        overwrite n bytes at p with zeros (the compiler never removes it)
+doc mem_xor(dst, src, n)                  dst[i] = dst[i] xor src[i] for n bytes (use with chacha20_block for a stream cipher)
+doc hex_enc(src, n, dst)                  write the n bytes at src as 2n lowercase hex letters + a 0 at dst; returns dst
+doc chacha20_block(key, nonce, counter, out)  ChaCha20 (RFC 8439): 64 bytes of key stream into out. key = 32 bytes, nonce = 12 bytes, counter = block number. xor them over your data with mem_xor
+doc rand_ok()                             1 if this CPU has the RDRAND hardware random generator, else 0
+doc rand_u64()                            a true random 64-bit number from the CPU (check rand_ok() first; 0 if the generator is out of entropy)
+doc rand_below(n)                         a true random number 0 .. n-1 without bias (-1 if n is 0 or the generator failed)
+doc rand_bytes(p, n)                      fill n bytes at p with true random bytes. 0 = ok, -1 = the generator failed
+cmd sha256 3 none
+  if ~ definite _sec_sha
+    jmp _sec_sha_skip
+  _sec_k:
+  dd 0x428A2F98, 0x71374491, 0xB5C0FBCF, 0xE9B5DBA5
+  dd 0x3956C25B, 0x59F111F1, 0x923F82A4, 0xAB1C5ED5
+  dd 0xD807AA98, 0x12835B01, 0x243185BE, 0x550C7DC3
+  dd 0x72BE5D74, 0x80DEB1FE, 0x9BDC06A7, 0xC19BF174
+  dd 0xE49B69C1, 0xEFBE4786, 0x0FC19DC6, 0x240CA1CC
+  dd 0x2DE92C6F, 0x4A7484AA, 0x5CB0A9DC, 0x76F988DA
+  dd 0x983E5152, 0xA831C66D, 0xB00327C8, 0xBF597FC7
+  dd 0xC6E00BF3, 0xD5A79147, 0x06CA6351, 0x14292967
+  dd 0x27B70A85, 0x2E1B2138, 0x4D2C6DFC, 0x53380D13
+  dd 0x650A7354, 0x766A0ABB, 0x81C2C92E, 0x92722C85
+  dd 0xA2BFE8A1, 0xA81A664B, 0xC24B8B70, 0xC76C51A3
+  dd 0xD192E819, 0xD6990624, 0xF40E3585, 0x106AA070
+  dd 0x19A4C116, 0x1E376C08, 0x2748774C, 0x34B0BCB5
+  dd 0x391C0CB3, 0x4ED8AA4A, 0x5B9CCA4F, 0x682E6FF3
+  dd 0x748F82EE, 0x78A5636F, 0x84C87814, 0x8CC70208
+  dd 0x90BEFFFA, 0xA4506CEB, 0xBEF9A3F7, 0xC67178F2
+  _sec_h0:
+  dd 0x6A09E667, 0xBB67AE85, 0x3C6EF372, 0xA54FF53A
+  dd 0x510E527F, 0x9B05688C, 0x1F83D9AB, 0x5BE0CD19
+  _sec_iv:
+    lea rax, [_sec_h0]
+    mov ecx, 8
+  .l:
+    mov edx, [rax+rcx*4-4]
+    mov [rdi+rcx*4-4], edx
+    dec ecx
+    jnz .l
+    ret
+  _sec_blk:
+    push rbx
+    push rbp
+    push r12
+    push r13
+    push r14
+    push r15
+    sub rsp, 256
+    xor ecx, ecx
+  .ld:
+    mov eax, [rsi+rcx*4]
+    bswap eax
+    mov [rsp+rcx*4], eax
+    inc ecx
+    cmp ecx, 16
+    jb .ld
+  .ex:
+    mov eax, [rsp+rcx*4-60]
+    mov edx, eax
+    ror eax, 7
+    mov r8d, edx
+    ror r8d, 18
+    xor eax, r8d
+    shr edx, 3
+    xor eax, edx
+    mov r9d, [rsp+rcx*4-8]
+    mov edx, r9d
+    ror r9d, 17
+    mov r8d, edx
+    ror r8d, 19
+    xor r9d, r8d
+    shr edx, 10
+    xor r9d, edx
+    add eax, r9d
+    add eax, [rsp+rcx*4-64]
+    add eax, [rsp+rcx*4-28]
+    mov [rsp+rcx*4], eax
+    inc ecx
+    cmp ecx, 64
+    jb .ex
+    mov r8d, [rdi]
+    mov r9d, [rdi+4]
+    mov r10d, [rdi+8]
+    mov r11d, [rdi+12]
+    mov r12d, [rdi+16]
+    mov r13d, [rdi+20]
+    mov r14d, [rdi+24]
+    mov r15d, [rdi+28]
+    xor ecx, ecx
+  .rd:
+    mov eax, r12d
+    ror eax, 6
+    mov ebx, r12d
+    ror ebx, 11
+    xor eax, ebx
+    mov ebx, r12d
+    ror ebx, 25
+    xor eax, ebx
+    mov ebx, r13d
+    and ebx, r12d
+    mov ebp, r12d
+    not ebp
+    and ebp, r14d
+    xor ebx, ebp
+    add eax, ebx
+    add eax, r15d
+    add eax, [rsp+rcx*4]
+    lea rdx, [_sec_k]
+    add eax, [rdx+rcx*4]
+    mov ebx, r8d
+    ror ebx, 2
+    mov ebp, r8d
+    ror ebp, 13
+    xor ebx, ebp
+    mov ebp, r8d
+    ror ebp, 22
+    xor ebx, ebp
+    mov ebp, r8d
+    and ebp, r9d
+    mov edx, r8d
+    and edx, r10d
+    xor ebp, edx
+    mov edx, r9d
+    and edx, r10d
+    xor ebp, edx
+    add ebx, ebp
+    mov r15d, r14d
+    mov r14d, r13d
+    mov r13d, r12d
+    mov r12d, r11d
+    add r12d, eax
+    mov r11d, r10d
+    mov r10d, r9d
+    mov r9d, r8d
+    mov r8d, eax
+    add r8d, ebx
+    inc ecx
+    cmp ecx, 64
+    jb .rd
+    add [rdi], r8d
+    add [rdi+4], r9d
+    add [rdi+8], r10d
+    add [rdi+12], r11d
+    add [rdi+16], r12d
+    add [rdi+20], r13d
+    add [rdi+24], r14d
+    add [rdi+28], r15d
+    add rsp, 256
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+    ret
+  _sec_run:
+    push rbx
+    push r12
+    push r13
+    sub rsp, 128
+    mov rbx, rcx
+    mov r12, r8
+  .full:
+    cmp rbx, 64
+    jb .tail
+    call _sec_blk
+    add rsi, 64
+    sub rbx, 64
+    jmp .full
+  .tail:
+    push rdi
+    lea rdi, [rsp+8]
+    mov rcx, rbx
+    rep movsb
+    mov byte [rdi], 0x80
+    inc rdi
+    mov edx, 56
+    cmp rbx, 56
+    jb .z
+    mov edx, 120
+  .z:
+    lea rcx, [rsp+8+rdx]
+    sub rcx, rdi
+    xor eax, eax
+    rep stosb
+    mov rax, r12
+    shl rax, 3
+    bswap rax
+    mov [rsp+8+rdx], rax
+    mov r13d, edx
+    pop rdi
+    lea rsi, [rsp]
+    call _sec_blk
+    cmp r13d, 120
+    jne .d
+    lea rsi, [rsp+64]
+    call _sec_blk
+  .d:
+    add rsp, 128
+    pop r13
+    pop r12
+    pop rbx
+    ret
+  _sec_sha:
+    push rbx
+    push rsi
+    push rdi
+    push r12
+    sub rsp, 32
+    mov r12, rdx
+    mov rsi, rax
+    mov rbx, rcx
+    lea rdi, [rsp]
+    call _sec_iv
+    mov rcx, rbx
+    mov r8, rbx
+    call _sec_run
+    mov rdi, r12
+    xor ecx, ecx
+  .o:
+    mov eax, [rsp+rcx*4]
+    bswap eax
+    mov [rdi+rcx*4], eax
+    inc ecx
+    cmp ecx, 8
+    jb .o
+    mov rax, r12
+    add rsp, 32
+    pop r12
+    pop rdi
+    pop rsi
+    pop rbx
+    ret
+  _sec_hmac:
+    push rbx
+    push rsi
+    push rdi
+    push r12
+    push r13
+    push r14
+    push r15
+    sub rsp, 192
+    mov r12, rax
+    mov rbx, rcx
+    mov r13, rdx
+    mov r15, r8
+    mov r14d, r8d
+    shr r15, 32
+    lea rdi, [rsp]
+    xor eax, eax
+    mov ecx, 8
+    rep stosq
+    cmp r15, 64
+    ja .hk
+    mov rsi, rbx
+    lea rdi, [rsp]
+    mov rcx, r15
+    rep movsb
+    jmp .kd
+  .hk:
+    mov rax, rbx
+    mov rcx, r15
+    lea rdx, [rsp]
+    call _sec_sha
+  .kd:
+    xor ecx, ecx
+  .i:
+    mov al, [rsp+rcx]
+    xor al, 0x36
+    mov [rsp+64+rcx], al
+    inc ecx
+    cmp ecx, 64
+    jb .i
+    lea rdi, [rsp+128]
+    call _sec_iv
+    lea rsi, [rsp+64]
+    lea rdi, [rsp+128]
+    call _sec_blk
+    mov rsi, r13
+    mov rcx, r14
+    lea r8, [r14+64]
+    lea rdi, [rsp+128]
+    call _sec_run
+    xor ecx, ecx
+  .s:
+    mov eax, [rsp+128+rcx*4]
+    bswap eax
+    mov [rsp+160+rcx*4], eax
+    inc ecx
+    cmp ecx, 8
+    jb .s
+    lea rdi, [rsp+128]
+    call _sec_iv
+    xor ecx, ecx
+  .p:
+    mov al, [rsp+rcx]
+    xor al, 0x5C
+    mov [rsp+64+rcx], al
+    inc ecx
+    cmp ecx, 64
+    jb .p
+    lea rsi, [rsp+64]
+    lea rdi, [rsp+128]
+    call _sec_blk
+    lea rsi, [rsp+160]
+    mov ecx, 32
+    mov r8d, 96
+    lea rdi, [rsp+128]
+    call _sec_run
+    xor ecx, ecx
+  .q:
+    mov eax, [rsp+128+rcx*4]
+    bswap eax
+    mov [r12+rcx*4], eax
+    inc ecx
+    cmp ecx, 8
+    jb .q
+    mov rax, r12
+    add rsp, 192
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rdi
+    pop rsi
+    pop rbx
+    ret
+  _sec_sha_skip:
+  end if
+  call _sec_sha
+cmd hmac_sha256 4 none
+  if ~ definite _sec_sha
+    jmp _sec_sha_skip
+  _sec_k:
+  dd 0x428A2F98, 0x71374491, 0xB5C0FBCF, 0xE9B5DBA5
+  dd 0x3956C25B, 0x59F111F1, 0x923F82A4, 0xAB1C5ED5
+  dd 0xD807AA98, 0x12835B01, 0x243185BE, 0x550C7DC3
+  dd 0x72BE5D74, 0x80DEB1FE, 0x9BDC06A7, 0xC19BF174
+  dd 0xE49B69C1, 0xEFBE4786, 0x0FC19DC6, 0x240CA1CC
+  dd 0x2DE92C6F, 0x4A7484AA, 0x5CB0A9DC, 0x76F988DA
+  dd 0x983E5152, 0xA831C66D, 0xB00327C8, 0xBF597FC7
+  dd 0xC6E00BF3, 0xD5A79147, 0x06CA6351, 0x14292967
+  dd 0x27B70A85, 0x2E1B2138, 0x4D2C6DFC, 0x53380D13
+  dd 0x650A7354, 0x766A0ABB, 0x81C2C92E, 0x92722C85
+  dd 0xA2BFE8A1, 0xA81A664B, 0xC24B8B70, 0xC76C51A3
+  dd 0xD192E819, 0xD6990624, 0xF40E3585, 0x106AA070
+  dd 0x19A4C116, 0x1E376C08, 0x2748774C, 0x34B0BCB5
+  dd 0x391C0CB3, 0x4ED8AA4A, 0x5B9CCA4F, 0x682E6FF3
+  dd 0x748F82EE, 0x78A5636F, 0x84C87814, 0x8CC70208
+  dd 0x90BEFFFA, 0xA4506CEB, 0xBEF9A3F7, 0xC67178F2
+  _sec_h0:
+  dd 0x6A09E667, 0xBB67AE85, 0x3C6EF372, 0xA54FF53A
+  dd 0x510E527F, 0x9B05688C, 0x1F83D9AB, 0x5BE0CD19
+  _sec_iv:
+    lea rax, [_sec_h0]
+    mov ecx, 8
+  .l:
+    mov edx, [rax+rcx*4-4]
+    mov [rdi+rcx*4-4], edx
+    dec ecx
+    jnz .l
+    ret
+  _sec_blk:
+    push rbx
+    push rbp
+    push r12
+    push r13
+    push r14
+    push r15
+    sub rsp, 256
+    xor ecx, ecx
+  .ld:
+    mov eax, [rsi+rcx*4]
+    bswap eax
+    mov [rsp+rcx*4], eax
+    inc ecx
+    cmp ecx, 16
+    jb .ld
+  .ex:
+    mov eax, [rsp+rcx*4-60]
+    mov edx, eax
+    ror eax, 7
+    mov r8d, edx
+    ror r8d, 18
+    xor eax, r8d
+    shr edx, 3
+    xor eax, edx
+    mov r9d, [rsp+rcx*4-8]
+    mov edx, r9d
+    ror r9d, 17
+    mov r8d, edx
+    ror r8d, 19
+    xor r9d, r8d
+    shr edx, 10
+    xor r9d, edx
+    add eax, r9d
+    add eax, [rsp+rcx*4-64]
+    add eax, [rsp+rcx*4-28]
+    mov [rsp+rcx*4], eax
+    inc ecx
+    cmp ecx, 64
+    jb .ex
+    mov r8d, [rdi]
+    mov r9d, [rdi+4]
+    mov r10d, [rdi+8]
+    mov r11d, [rdi+12]
+    mov r12d, [rdi+16]
+    mov r13d, [rdi+20]
+    mov r14d, [rdi+24]
+    mov r15d, [rdi+28]
+    xor ecx, ecx
+  .rd:
+    mov eax, r12d
+    ror eax, 6
+    mov ebx, r12d
+    ror ebx, 11
+    xor eax, ebx
+    mov ebx, r12d
+    ror ebx, 25
+    xor eax, ebx
+    mov ebx, r13d
+    and ebx, r12d
+    mov ebp, r12d
+    not ebp
+    and ebp, r14d
+    xor ebx, ebp
+    add eax, ebx
+    add eax, r15d
+    add eax, [rsp+rcx*4]
+    lea rdx, [_sec_k]
+    add eax, [rdx+rcx*4]
+    mov ebx, r8d
+    ror ebx, 2
+    mov ebp, r8d
+    ror ebp, 13
+    xor ebx, ebp
+    mov ebp, r8d
+    ror ebp, 22
+    xor ebx, ebp
+    mov ebp, r8d
+    and ebp, r9d
+    mov edx, r8d
+    and edx, r10d
+    xor ebp, edx
+    mov edx, r9d
+    and edx, r10d
+    xor ebp, edx
+    add ebx, ebp
+    mov r15d, r14d
+    mov r14d, r13d
+    mov r13d, r12d
+    mov r12d, r11d
+    add r12d, eax
+    mov r11d, r10d
+    mov r10d, r9d
+    mov r9d, r8d
+    mov r8d, eax
+    add r8d, ebx
+    inc ecx
+    cmp ecx, 64
+    jb .rd
+    add [rdi], r8d
+    add [rdi+4], r9d
+    add [rdi+8], r10d
+    add [rdi+12], r11d
+    add [rdi+16], r12d
+    add [rdi+20], r13d
+    add [rdi+24], r14d
+    add [rdi+28], r15d
+    add rsp, 256
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+    ret
+  _sec_run:
+    push rbx
+    push r12
+    push r13
+    sub rsp, 128
+    mov rbx, rcx
+    mov r12, r8
+  .full:
+    cmp rbx, 64
+    jb .tail
+    call _sec_blk
+    add rsi, 64
+    sub rbx, 64
+    jmp .full
+  .tail:
+    push rdi
+    lea rdi, [rsp+8]
+    mov rcx, rbx
+    rep movsb
+    mov byte [rdi], 0x80
+    inc rdi
+    mov edx, 56
+    cmp rbx, 56
+    jb .z
+    mov edx, 120
+  .z:
+    lea rcx, [rsp+8+rdx]
+    sub rcx, rdi
+    xor eax, eax
+    rep stosb
+    mov rax, r12
+    shl rax, 3
+    bswap rax
+    mov [rsp+8+rdx], rax
+    mov r13d, edx
+    pop rdi
+    lea rsi, [rsp]
+    call _sec_blk
+    cmp r13d, 120
+    jne .d
+    lea rsi, [rsp+64]
+    call _sec_blk
+  .d:
+    add rsp, 128
+    pop r13
+    pop r12
+    pop rbx
+    ret
+  _sec_sha:
+    push rbx
+    push rsi
+    push rdi
+    push r12
+    sub rsp, 32
+    mov r12, rdx
+    mov rsi, rax
+    mov rbx, rcx
+    lea rdi, [rsp]
+    call _sec_iv
+    mov rcx, rbx
+    mov r8, rbx
+    call _sec_run
+    mov rdi, r12
+    xor ecx, ecx
+  .o:
+    mov eax, [rsp+rcx*4]
+    bswap eax
+    mov [rdi+rcx*4], eax
+    inc ecx
+    cmp ecx, 8
+    jb .o
+    mov rax, r12
+    add rsp, 32
+    pop r12
+    pop rdi
+    pop rsi
+    pop rbx
+    ret
+  _sec_hmac:
+    push rbx
+    push rsi
+    push rdi
+    push r12
+    push r13
+    push r14
+    push r15
+    sub rsp, 192
+    mov r12, rax
+    mov rbx, rcx
+    mov r13, rdx
+    mov r15, r8
+    mov r14d, r8d
+    shr r15, 32
+    lea rdi, [rsp]
+    xor eax, eax
+    mov ecx, 8
+    rep stosq
+    cmp r15, 64
+    ja .hk
+    mov rsi, rbx
+    lea rdi, [rsp]
+    mov rcx, r15
+    rep movsb
+    jmp .kd
+  .hk:
+    mov rax, rbx
+    mov rcx, r15
+    lea rdx, [rsp]
+    call _sec_sha
+  .kd:
+    xor ecx, ecx
+  .i:
+    mov al, [rsp+rcx]
+    xor al, 0x36
+    mov [rsp+64+rcx], al
+    inc ecx
+    cmp ecx, 64
+    jb .i
+    lea rdi, [rsp+128]
+    call _sec_iv
+    lea rsi, [rsp+64]
+    lea rdi, [rsp+128]
+    call _sec_blk
+    mov rsi, r13
+    mov rcx, r14
+    lea r8, [r14+64]
+    lea rdi, [rsp+128]
+    call _sec_run
+    xor ecx, ecx
+  .s:
+    mov eax, [rsp+128+rcx*4]
+    bswap eax
+    mov [rsp+160+rcx*4], eax
+    inc ecx
+    cmp ecx, 8
+    jb .s
+    lea rdi, [rsp+128]
+    call _sec_iv
+    xor ecx, ecx
+  .p:
+    mov al, [rsp+rcx]
+    xor al, 0x5C
+    mov [rsp+64+rcx], al
+    inc ecx
+    cmp ecx, 64
+    jb .p
+    lea rsi, [rsp+64]
+    lea rdi, [rsp+128]
+    call _sec_blk
+    lea rsi, [rsp+160]
+    mov ecx, 32
+    mov r8d, 96
+    lea rdi, [rsp+128]
+    call _sec_run
+    xor ecx, ecx
+  .q:
+    mov eax, [rsp+128+rcx*4]
+    bswap eax
+    mov [r12+rcx*4], eax
+    inc ecx
+    cmp ecx, 8
+    jb .q
+    mov rax, r12
+    add rsp, 192
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rdi
+    pop rsi
+    pop rbx
+    ret
+  _sec_sha_skip:
+  end if
+  call _sec_hmac
+cmd crc32_zip 2 none
+  mov rsi, rax
+  mov rdx, rcx
+  mov eax, -1
+  @@:
+  test rdx, rdx
+  jz .e
+  xor al, [rsi]
+  inc rsi
+  mov ecx, 8
+  .k:
+  shr eax, 1
+  jnc .n
+  xor eax, 0xEDB88320
+  .n:
+  dec ecx
+  jnz .k
+  dec rdx
+  jmp @b
+  .e:
+  not eax
+cmd adler32 2 none
+  mov rsi, rax
+  mov rdx, rcx
+  mov r8d, 1
+  xor r9d, r9d
+  @@:
+  test rdx, rdx
+  jz .e
+  movzx eax, byte [rsi]
+  add r8d, eax
+  cmp r8d, 65521
+  jb .a
+  sub r8d, 65521
+  .a:
+  add r9d, r8d
+  cmp r9d, 65521
+  jb .b
+  sub r9d, 65521
+  .b:
+  inc rsi
+  dec rdx
+  jmp @b
+  .e:
+  mov eax, r9d
+  shl rax, 16
+  or rax, r8
+cmd ct_eq 3 none
+  mov rsi, rax
+  mov rdi, rcx
+  xor eax, eax
+  @@:
+  test rdx, rdx
+  jz .e
+  mov r9b, [rsi]
+  xor r9b, [rdi]
+  or al, r9b
+  inc rsi
+  inc rdi
+  dec rdx
+  jmp @b
+  .e:
+  movzx eax, al
+  dec eax
+  shr eax, 31
+cmd ct_sel 3 none
+  mov r8, rax
+  neg r8
+  sbb r8, r8
+  and rcx, r8
+  not r8
+  and rdx, r8
+  or rcx, rdx
+  mov rax, rcx
+cmd mem_wipe 2 none
+  mov rdi, rax
+  xor eax, eax
+  rep stosb
+cmd mem_xor 3 none
+  @@:
+  test rdx, rdx
+  jz .e
+  mov r8b, [rcx]
+  xor [rax], r8b
+  inc rax
+  inc rcx
+  dec rdx
+  jmp @b
+  .e:
+  xor eax, eax
+cmd hex_enc 3 none
+  mov rsi, rax
+  mov rdi, rdx
+  mov r10, rdx
+  @@:
+  test rcx, rcx
+  jz .e
+  movzx eax, byte [rsi]
+  mov r8d, eax
+  shr r8d, 4
+  and eax, 15
+  lea r9d, [r8+48]
+  cmp r8d, 9
+  jbe .a
+  add r9d, 39
+  .a:
+  mov [rdi], r9b
+  lea r9d, [rax+48]
+  cmp eax, 9
+  jbe .b
+  add r9d, 39
+  .b:
+  mov [rdi+1], r9b
+  add rdi, 2
+  inc rsi
+  dec rcx
+  jmp @b
+  .e:
+  mov byte [rdi], 0
+  mov rax, r10
+cmd chacha20_block 4 none
+  if ~ definite _sec_chacha
+    jmp _sec_chacha_skip
+  _sec_chacha:
+    push rbx
+    push rsi
+    push rdi
+    push r12
+    push r13
+    push r14
+    push r15
+    push rbp
+    sub rsp, 128
+    mov r9, rax
+    mov r10, rcx
+    mov dword [rsp+0], 0x61707865
+    mov dword [rsp+4], 0x3320646E
+    mov dword [rsp+8], 0x79622D32
+    mov dword [rsp+12], 0x6B206574
+    mov r11d, [r9+0]
+    mov [rsp+16], r11d
+    mov r11d, [r9+4]
+    mov [rsp+20], r11d
+    mov r11d, [r9+8]
+    mov [rsp+24], r11d
+    mov r11d, [r9+12]
+    mov [rsp+28], r11d
+    mov r11d, [r9+16]
+    mov [rsp+32], r11d
+    mov r11d, [r9+20]
+    mov [rsp+36], r11d
+    mov r11d, [r9+24]
+    mov [rsp+40], r11d
+    mov r11d, [r9+28]
+    mov [rsp+44], r11d
+    mov [rsp+48], edx
+    mov r11d, [r10+0]
+    mov [rsp+52], r11d
+    mov r11d, [r10+4]
+    mov [rsp+56], r11d
+    mov r11d, [r10+8]
+    mov [rsp+60], r11d
+    mov r11d, [rsp+0]
+    mov [rsp+64], r11d
+    mov r11d, [rsp+4]
+    mov [rsp+68], r11d
+    mov r11d, [rsp+8]
+    mov [rsp+72], r11d
+    mov r11d, [rsp+12]
+    mov [rsp+76], r11d
+    mov r11d, [rsp+16]
+    mov [rsp+80], r11d
+    mov r11d, [rsp+20]
+    mov [rsp+84], r11d
+    mov r11d, [rsp+24]
+    mov [rsp+88], r11d
+    mov r11d, [rsp+28]
+    mov [rsp+92], r11d
+    mov r11d, [rsp+32]
+    mov [rsp+96], r11d
+    mov r11d, [rsp+36]
+    mov [rsp+100], r11d
+    mov r11d, [rsp+40]
+    mov [rsp+104], r11d
+    mov r11d, [rsp+44]
+    mov [rsp+108], r11d
+    mov r11d, [rsp+48]
+    mov [rsp+112], r11d
+    mov r11d, [rsp+52]
+    mov [rsp+116], r11d
+    mov r11d, [rsp+56]
+    mov [rsp+120], r11d
+    mov r11d, [rsp+60]
+    mov [rsp+124], r11d
+    mov ebp, 10
+  .r:
+    mov eax, [rsp+64]
+    mov ebx, [rsp+80]
+    mov ecx, [rsp+96]
+    mov edx, [rsp+112]
+    add eax, ebx
+    xor edx, eax
+    rol edx, 16
+    add ecx, edx
+    xor ebx, ecx
+    rol ebx, 12
+    add eax, ebx
+    xor edx, eax
+    rol edx, 8
+    add ecx, edx
+    xor ebx, ecx
+    rol ebx, 7
+    mov [rsp+64], eax
+    mov [rsp+80], ebx
+    mov [rsp+96], ecx
+    mov [rsp+112], edx
+    mov eax, [rsp+68]
+    mov ebx, [rsp+84]
+    mov ecx, [rsp+100]
+    mov edx, [rsp+116]
+    add eax, ebx
+    xor edx, eax
+    rol edx, 16
+    add ecx, edx
+    xor ebx, ecx
+    rol ebx, 12
+    add eax, ebx
+    xor edx, eax
+    rol edx, 8
+    add ecx, edx
+    xor ebx, ecx
+    rol ebx, 7
+    mov [rsp+68], eax
+    mov [rsp+84], ebx
+    mov [rsp+100], ecx
+    mov [rsp+116], edx
+    mov eax, [rsp+72]
+    mov ebx, [rsp+88]
+    mov ecx, [rsp+104]
+    mov edx, [rsp+120]
+    add eax, ebx
+    xor edx, eax
+    rol edx, 16
+    add ecx, edx
+    xor ebx, ecx
+    rol ebx, 12
+    add eax, ebx
+    xor edx, eax
+    rol edx, 8
+    add ecx, edx
+    xor ebx, ecx
+    rol ebx, 7
+    mov [rsp+72], eax
+    mov [rsp+88], ebx
+    mov [rsp+104], ecx
+    mov [rsp+120], edx
+    mov eax, [rsp+76]
+    mov ebx, [rsp+92]
+    mov ecx, [rsp+108]
+    mov edx, [rsp+124]
+    add eax, ebx
+    xor edx, eax
+    rol edx, 16
+    add ecx, edx
+    xor ebx, ecx
+    rol ebx, 12
+    add eax, ebx
+    xor edx, eax
+    rol edx, 8
+    add ecx, edx
+    xor ebx, ecx
+    rol ebx, 7
+    mov [rsp+76], eax
+    mov [rsp+92], ebx
+    mov [rsp+108], ecx
+    mov [rsp+124], edx
+    mov eax, [rsp+64]
+    mov ebx, [rsp+84]
+    mov ecx, [rsp+104]
+    mov edx, [rsp+124]
+    add eax, ebx
+    xor edx, eax
+    rol edx, 16
+    add ecx, edx
+    xor ebx, ecx
+    rol ebx, 12
+    add eax, ebx
+    xor edx, eax
+    rol edx, 8
+    add ecx, edx
+    xor ebx, ecx
+    rol ebx, 7
+    mov [rsp+64], eax
+    mov [rsp+84], ebx
+    mov [rsp+104], ecx
+    mov [rsp+124], edx
+    mov eax, [rsp+68]
+    mov ebx, [rsp+88]
+    mov ecx, [rsp+108]
+    mov edx, [rsp+112]
+    add eax, ebx
+    xor edx, eax
+    rol edx, 16
+    add ecx, edx
+    xor ebx, ecx
+    rol ebx, 12
+    add eax, ebx
+    xor edx, eax
+    rol edx, 8
+    add ecx, edx
+    xor ebx, ecx
+    rol ebx, 7
+    mov [rsp+68], eax
+    mov [rsp+88], ebx
+    mov [rsp+108], ecx
+    mov [rsp+112], edx
+    mov eax, [rsp+72]
+    mov ebx, [rsp+92]
+    mov ecx, [rsp+96]
+    mov edx, [rsp+116]
+    add eax, ebx
+    xor edx, eax
+    rol edx, 16
+    add ecx, edx
+    xor ebx, ecx
+    rol ebx, 12
+    add eax, ebx
+    xor edx, eax
+    rol edx, 8
+    add ecx, edx
+    xor ebx, ecx
+    rol ebx, 7
+    mov [rsp+72], eax
+    mov [rsp+92], ebx
+    mov [rsp+96], ecx
+    mov [rsp+116], edx
+    mov eax, [rsp+76]
+    mov ebx, [rsp+80]
+    mov ecx, [rsp+100]
+    mov edx, [rsp+120]
+    add eax, ebx
+    xor edx, eax
+    rol edx, 16
+    add ecx, edx
+    xor ebx, ecx
+    rol ebx, 12
+    add eax, ebx
+    xor edx, eax
+    rol edx, 8
+    add ecx, edx
+    xor ebx, ecx
+    rol ebx, 7
+    mov [rsp+76], eax
+    mov [rsp+80], ebx
+    mov [rsp+100], ecx
+    mov [rsp+120], edx
+    dec ebp
+    jnz .r
+    mov eax, [rsp+64]
+    add eax, [rsp+0]
+    mov [r8+0], eax
+    mov eax, [rsp+68]
+    add eax, [rsp+4]
+    mov [r8+4], eax
+    mov eax, [rsp+72]
+    add eax, [rsp+8]
+    mov [r8+8], eax
+    mov eax, [rsp+76]
+    add eax, [rsp+12]
+    mov [r8+12], eax
+    mov eax, [rsp+80]
+    add eax, [rsp+16]
+    mov [r8+16], eax
+    mov eax, [rsp+84]
+    add eax, [rsp+20]
+    mov [r8+20], eax
+    mov eax, [rsp+88]
+    add eax, [rsp+24]
+    mov [r8+24], eax
+    mov eax, [rsp+92]
+    add eax, [rsp+28]
+    mov [r8+28], eax
+    mov eax, [rsp+96]
+    add eax, [rsp+32]
+    mov [r8+32], eax
+    mov eax, [rsp+100]
+    add eax, [rsp+36]
+    mov [r8+36], eax
+    mov eax, [rsp+104]
+    add eax, [rsp+40]
+    mov [r8+40], eax
+    mov eax, [rsp+108]
+    add eax, [rsp+44]
+    mov [r8+44], eax
+    mov eax, [rsp+112]
+    add eax, [rsp+48]
+    mov [r8+48], eax
+    mov eax, [rsp+116]
+    add eax, [rsp+52]
+    mov [r8+52], eax
+    mov eax, [rsp+120]
+    add eax, [rsp+56]
+    mov [r8+56], eax
+    mov eax, [rsp+124]
+    add eax, [rsp+60]
+    mov [r8+60], eax
+    mov rax, r8
+    add rsp, 128
+    pop rbp
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rdi
+    pop rsi
+    pop rbx
+    ret
+  _sec_chacha_skip:
+  end if
+  call _sec_chacha
+cmd rand_ok 0 cpu
+  push rbx
+  mov eax, 1
+  cpuid
+  pop rbx
+  mov eax, ecx
+  shr eax, 30
+  and eax, 1
+cmd rand_u64 0 cpu
+  mov ecx, 100
+  @@:
+  rdrand rax
+  jc @f
+  dec ecx
+  jnz @b
+  xor eax, eax
+  @@:
+cmd rand_below 1 cpu
+  mov rcx, rax
+  test rcx, rcx
+  jz .bad
+  mov rax, rcx
+  neg rax
+  xor edx, edx
+  div rcx
+  mov r9, rdx
+  mov r10d, 200
+  .t:
+  rdrand r8
+  jnc .f
+  cmp r8, r9
+  jb .t
+  mov rax, r8
+  xor edx, edx
+  div rcx
+  mov rax, rdx
+  jmp .e
+  .f:
+  dec r10d
+  jnz .t
+  .bad:
+  mov rax, -1
+  .e:
+cmd rand_bytes 2 cpu
+  mov rdi, rax
+  mov rsi, rcx
+  xor eax, eax
+  .l:
+  test rsi, rsi
+  jz .e
+  mov r10d, 100
+  .r:
+  rdrand r8
+  jc .g
+  dec r10d
+  jnz .r
+  mov rax, -1
+  jmp .e
+  .g:
+  mov ecx, 8
+  .b:
+  test rsi, rsi
+  jz .e
+  mov [rdi], r8b
+  shr r8, 8
+  inc rdi
+  dec rsi
+  dec ecx
+  jnz .b
+  jmp .l
+  .e:

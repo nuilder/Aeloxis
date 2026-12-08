@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Aeloxis
+Comment=Aeloxis language: open .axis files
+Exec=sh -c 'xdg-open "$0" 2>/dev/null || exec ${EDITOR:-nano} "$0"' %f
+Icon=aeloxis
+Terminal=false
+Categories=Development;
+MimeType=text/x-aeloxis;text/x-aeloxislibc;

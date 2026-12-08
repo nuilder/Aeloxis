@@ -1,0 +1,1220 @@
+name: bigint
+desc: whole numbers of any size: they grow by themselves (no 64-bit limit): add, subtract, multiply, divide, compare, read / print decimal
+hint: A normal Aeloxis number is 64 bits. (in:exact also has big numbers, but in memory YOU size; these grow by themselves, so the commands are named bi_*.) A bigint is an address of a block that holds as many 64-bit pieces as it needs. Write  x = bi_add(x, x, y)  - the answer comes back as an address: the same block if it is big enough, a bigger new block if not (that is how it grows). Numbers are not negative (bi_sub needs a >= b). Memory comes from the alloc arena (1 MiB): reuse a number with  x = bi_add(x, ...)  in loops instead of making new ones.
+doc bi_mod(r, a, b)                   r = a mod b (the remainder as a big number). b not 0 - else returns 0
+doc bi_div(r, a, b)                   r = a / b (whole part; b is a big number, not 0 - else returns 0). r must not be a or b (a new block is made then)
+doc bi_shr(r, a, k)                   r = a / 2^k  (shift right by k bits, drops the low bits)
+doc bi_shl(r, a, k)                   r = a * 2^k  (shift left by k bits)
+doc bi_set(r, n)                     r = the number n (0 .. 2^64-1). r = 0 makes a new number. Returns the (possibly new) address
+doc bi_new(cap)                      a new number = 0 with room for cap pieces of 64 bits (it grows later when needed)
+doc bi_add(r, a, b)                  r = a + b. Returns the address of the answer (r if it was big enough, else a new bigger block). r may be 0, a or b
+doc bi_sub(r, a, b)                  r = a - b. a must be >= b: otherwise it returns 0 (no number). r may be 0, a or b
+doc bi_mul(r, a, b)                  r = a * b. Returns the answer address (a new block when r is 0, too small, a or b)
+doc bi_adds(r, a, m)                 r = a + m  where m is a normal 64-bit number (unsigned)
+doc bi_muls(r, a, m)                 r = a * m  where m is a normal 64-bit number (unsigned)
+doc bi_divs(r, a, d)                 r = a / d  (d: normal 64-bit number, unsigned, not 0 - else returns 0). The remainder comes from bi_rem(r)
+doc bi_rem(r)                        the remainder (a normal number) of the last bi_divs that returned r
+doc bi_cmp(a, b)                     -1 if a < b, 0 if equal, 1 if a > b
+doc bi_len(a)                        how many 64-bit pieces the number uses (0 = zero)
+doc bi_bits(a)                       how many bits the number needs (0 for zero)
+doc bi_low(a)                        the lowest 64 bits as a normal number
+doc bi_from_str(s)                   read decimal digits from the text s (stops at the first non-digit). Returns a new number
+doc bi_to_str(a)                     the number as decimal text (a new text in the arena: use with print / prints)
+
+fn bi_new(cap) mem
+  asm test rax, rax
+  asm jnz .a
+  asm mov eax, 1
+  asm .a:
+  asm mov r9, rax
+  asm cmp r9, 100000
+  asm ja _aeloxis_oom
+  asm lea rcx, [r9*8+39]
+  asm and rcx, -16
+  asm mov rdx, [_aeloxis_arena_off]
+  asm lea r8, [rdx+rcx]
+  asm cmp r8, 1048576
+  asm ja _aeloxis_oom
+  asm mov [_aeloxis_arena_off], r8
+  asm lea rax, [_aeloxis_arena]
+  asm add rax, rdx
+  asm mov [rax], r9
+end
+
+fn bi_set(r, n) mem
+  asm push r12
+  asm mov r12, rax
+  asm mov r10, rcx
+  asm mov r9d, 1
+  asm test r12, r12
+  asm jz .gX
+  asm cmp [r12], r9
+  asm jae .hX
+  asm .gX:
+  asm mov rcx, r9
+  asm shr rcx, 1
+  asm lea r9, [r9+rcx+2]
+  asm cmp r9, 100000
+  asm ja _aeloxis_oom
+  asm lea rcx, [r9*8+39]
+  asm and rcx, -16
+  asm mov rdx, [_aeloxis_arena_off]
+  asm lea r8, [rdx+rcx]
+  asm cmp r8, 1048576
+  asm ja _aeloxis_oom
+  asm mov [_aeloxis_arena_off], r8
+  asm lea rax, [_aeloxis_arena]
+  asm add rax, rdx
+  asm mov r12, rax
+  asm mov [r12], r9
+  asm .hX:
+  asm mov [r12+24], r10
+  asm xor eax, eax
+  asm test r10, r10
+  asm setnz al
+  asm mov [r12+8], rax
+  asm mov rax, r12
+  asm pop r12
+end
+
+fn bi_len(a) none
+  asm mov rax, [rax+8]
+end
+
+fn bi_rem(r) none
+  asm mov rax, [rax+16]
+end
+
+fn bi_low(a) none
+  asm xor ecx, ecx
+  asm cmp qword [rax+8], 0
+  asm je .z
+  asm mov rcx, [rax+24]
+  asm .z:
+  asm mov rax, rcx
+end
+
+fn bi_bits(a) none
+  asm mov rcx, [rax+8]
+  asm xor edx, edx
+  asm test rcx, rcx
+  asm jz .e
+  asm mov r8, [rax+rcx*8+16]
+  asm bsr r8, r8
+  asm inc r8
+  asm dec rcx
+  asm shl rcx, 6
+  asm lea rdx, [r8+rcx]
+  asm .e:
+  asm mov rax, rdx
+end
+
+fn bi_cmp(a, b) none
+  asm mov rdx, [rax+8]
+  asm mov r8, [rcx+8]
+  asm cmp rdx, r8
+  asm ja .gt
+  asm jb .lt
+  asm .l:
+  asm test rdx, rdx
+  asm jz .eq
+  asm mov r9, [rax+rdx*8+16]
+  asm cmp r9, [rcx+rdx*8+16]
+  asm ja .gt
+  asm jb .lt
+  asm dec rdx
+  asm jmp .l
+  asm .eq:
+  asm xor eax, eax
+  asm jmp .d
+  asm .gt:
+  asm mov eax, 1
+  asm jmp .d
+  asm .lt:
+  asm mov rax, -1
+  asm .d:
+end
+
+fn bi_add(r, a, b) mem
+  asm push rbx
+  asm push rsi
+  asm push rdi
+  asm push r12
+  asm mov r12, rax
+  asm mov rsi, rcx
+  asm mov rdi, rdx
+  asm mov rbx, [rsi+8]
+  asm mov r9, [rdi+8]
+  asm cmp r9, rbx
+  asm cmova rbx, r9
+  asm lea r9, [rbx+1]
+  asm test r12, r12
+  asm jz .gX
+  asm cmp [r12], r9
+  asm jae .hX
+  asm .gX:
+  asm mov rcx, r9
+  asm shr rcx, 1
+  asm lea r9, [r9+rcx+2]
+  asm cmp r9, 100000
+  asm ja _aeloxis_oom
+  asm lea rcx, [r9*8+39]
+  asm and rcx, -16
+  asm mov rdx, [_aeloxis_arena_off]
+  asm lea r8, [rdx+rcx]
+  asm cmp r8, 1048576
+  asm ja _aeloxis_oom
+  asm mov [_aeloxis_arena_off], r8
+  asm lea rax, [_aeloxis_arena]
+  asm add rax, rdx
+  asm mov r12, rax
+  asm mov [r12], r9
+  asm .hX:
+  asm xor ecx, ecx
+  asm xor r10d, r10d
+  asm .lp:
+  asm cmp rcx, rbx
+  asm jae .dn
+  asm xor eax, eax
+  asm cmp rcx, [rsi+8]
+  asm jae .xa
+  asm mov rax, [rsi+rcx*8+24]
+  asm .xa:
+  asm xor edx, edx
+  asm cmp rcx, [rdi+8]
+  asm jae .xb
+  asm mov rdx, [rdi+rcx*8+24]
+  asm .xb:
+  asm add rax, rdx
+  asm setc r11b
+  asm add rax, r10
+  asm adc r11b, 0
+  asm movzx r10d, r11b
+  asm mov [r12+rcx*8+24], rax
+  asm inc rcx
+  asm jmp .lp
+  asm .dn:
+  asm mov [r12+rbx*8+24], r10
+  asm lea rax, [rbx+r10]
+  asm mov [r12+8], rax
+  asm mov rax, r12
+  asm pop r12
+  asm pop rdi
+  asm pop rsi
+  asm pop rbx
+end
+
+fn bi_sub(r, a, b) mem
+  asm push rbx
+  asm push rsi
+  asm push rdi
+  asm push r12
+  asm mov r12, rax
+  asm mov rsi, rcx
+  asm mov rdi, rdx
+  asm mov rbx, [rsi+8]
+  asm mov r9, [rdi+8]
+  asm cmp r9, rbx
+  asm ja .err
+  asm lea r9, [rbx+1]
+  asm test r12, r12
+  asm jz .gX
+  asm cmp [r12], r9
+  asm jae .hX
+  asm .gX:
+  asm mov rcx, r9
+  asm shr rcx, 1
+  asm lea r9, [r9+rcx+2]
+  asm cmp r9, 100000
+  asm ja _aeloxis_oom
+  asm lea rcx, [r9*8+39]
+  asm and rcx, -16
+  asm mov rdx, [_aeloxis_arena_off]
+  asm lea r8, [rdx+rcx]
+  asm cmp r8, 1048576
+  asm ja _aeloxis_oom
+  asm mov [_aeloxis_arena_off], r8
+  asm lea rax, [_aeloxis_arena]
+  asm add rax, rdx
+  asm mov r12, rax
+  asm mov [r12], r9
+  asm .hX:
+  asm xor ecx, ecx
+  asm xor r10d, r10d
+  asm .lp:
+  asm cmp rcx, rbx
+  asm jae .dn
+  asm mov rax, [rsi+rcx*8+24]
+  asm xor edx, edx
+  asm cmp rcx, [rdi+8]
+  asm jae .xb
+  asm mov rdx, [rdi+rcx*8+24]
+  asm .xb:
+  asm sub rax, rdx
+  asm setc r11b
+  asm sub rax, r10
+  asm adc r11b, 0
+  asm movzx r10d, r11b
+  asm mov [r12+rcx*8+24], rax
+  asm inc rcx
+  asm jmp .lp
+  asm .dn:
+  asm test r10, r10
+  asm jnz .err
+  asm mov rcx, rbx
+  asm .trX:
+  asm test rcx, rcx
+  asm jz .tzX
+  asm cmp qword [r12+rcx*8+16], 0
+  asm jne .tzX
+  asm dec rcx
+  asm jmp .trX
+  asm .tzX:
+  asm mov [r12+8], rcx
+  asm mov rax, r12
+  asm jmp .out
+  asm .err:
+  asm xor eax, eax
+  asm .out:
+  asm pop r12
+  asm pop rdi
+  asm pop rsi
+  asm pop rbx
+end
+
+fn bi_mul(r, a, b) mem
+  asm push rbx
+  asm push rsi
+  asm push rdi
+  asm push rbp
+  asm push r12
+  asm push r13
+  asm push r14
+  asm push r15
+  asm mov r12, rax
+  asm mov rsi, rcx
+  asm mov rdi, rdx
+  asm mov rbp, [rsi+8]
+  asm mov r13, [rdi+8]
+  asm cmp r12, rsi
+  asm je .z1
+  asm cmp r12, rdi
+  asm jne .ok1
+  asm .z1:
+  asm xor r12d, r12d
+  asm .ok1:
+  asm lea r9, [rbp+r13+1]
+  asm test r12, r12
+  asm jz .gX
+  asm cmp [r12], r9
+  asm jae .hX
+  asm .gX:
+  asm mov rcx, r9
+  asm shr rcx, 1
+  asm lea r9, [r9+rcx+2]
+  asm cmp r9, 100000
+  asm ja _aeloxis_oom
+  asm lea rcx, [r9*8+39]
+  asm and rcx, -16
+  asm mov rdx, [_aeloxis_arena_off]
+  asm lea r8, [rdx+rcx]
+  asm cmp r8, 1048576
+  asm ja _aeloxis_oom
+  asm mov [_aeloxis_arena_off], r8
+  asm lea rax, [_aeloxis_arena]
+  asm add rax, rdx
+  asm mov r12, rax
+  asm mov [r12], r9
+  asm .hX:
+  asm lea rcx, [rbp+r13]
+  asm xor eax, eax
+  asm xor r10d, r10d
+  asm .z:
+  asm cmp r10, rcx
+  asm jae .zd
+  asm mov [r12+r10*8+24], rax
+  asm inc r10
+  asm jmp .z
+  asm .zd:
+  asm xor ebx, ebx
+  asm .oi:
+  asm cmp rbx, rbp
+  asm jae .od
+  asm xor r15d, r15d
+  asm xor r14d, r14d
+  asm .oj:
+  asm cmp r14, r13
+  asm jae .oe
+  asm mov rax, [rsi+rbx*8+24]
+  asm mul qword [rdi+r14*8+24]
+  asm lea r10, [rbx+r14]
+  asm add rax, [r12+r10*8+24]
+  asm adc rdx, 0
+  asm add rax, r15
+  asm adc rdx, 0
+  asm mov [r12+r10*8+24], rax
+  asm mov r15, rdx
+  asm inc r14
+  asm jmp .oj
+  asm .oe:
+  asm lea r10, [rbx+r13]
+  asm mov [r12+r10*8+24], r15
+  asm inc rbx
+  asm jmp .oi
+  asm .od:
+  asm lea rcx, [rbp+r13]
+  asm .trX:
+  asm test rcx, rcx
+  asm jz .tzX
+  asm cmp qword [r12+rcx*8+16], 0
+  asm jne .tzX
+  asm dec rcx
+  asm jmp .trX
+  asm .tzX:
+  asm mov [r12+8], rcx
+  asm mov rax, r12
+  asm pop r15
+  asm pop r14
+  asm pop r13
+  asm pop r12
+  asm pop rbp
+  asm pop rdi
+  asm pop rsi
+  asm pop rbx
+end
+
+fn bi_adds(r, a, m) mem
+  asm push rbx
+  asm push rsi
+  asm push rdi
+  asm push r12
+  asm mov r12, rax
+  asm mov rsi, rcx
+  asm mov rdi, rdx
+  asm mov rbx, [rsi+8]
+  asm lea r9, [rbx+1]
+  asm test r12, r12
+  asm jz .gX
+  asm cmp [r12], r9
+  asm jae .hX
+  asm .gX:
+  asm mov rcx, r9
+  asm shr rcx, 1
+  asm lea r9, [r9+rcx+2]
+  asm cmp r9, 100000
+  asm ja _aeloxis_oom
+  asm lea rcx, [r9*8+39]
+  asm and rcx, -16
+  asm mov rdx, [_aeloxis_arena_off]
+  asm lea r8, [rdx+rcx]
+  asm cmp r8, 1048576
+  asm ja _aeloxis_oom
+  asm mov [_aeloxis_arena_off], r8
+  asm lea rax, [_aeloxis_arena]
+  asm add rax, rdx
+  asm mov r12, rax
+  asm mov [r12], r9
+  asm .hX:
+  asm xor ecx, ecx
+  asm mov r10, rdi
+  asm .lp:
+  asm cmp rcx, rbx
+  asm jae .dn
+  asm mov rax, [rsi+rcx*8+24]
+  asm add rax, r10
+  asm setc r10b
+  asm movzx r10d, r10b
+  asm mov [r12+rcx*8+24], rax
+  asm inc rcx
+  asm jmp .lp
+  asm .dn:
+  asm mov [r12+rbx*8+24], r10
+  asm xor eax, eax
+  asm test r10, r10
+  asm setnz al
+  asm add rax, rbx
+  asm mov [r12+8], rax
+  asm mov rax, r12
+  asm pop r12
+  asm pop rdi
+  asm pop rsi
+  asm pop rbx
+end
+
+fn bi_muls(r, a, m) mem
+  asm push rbx
+  asm push rsi
+  asm push rdi
+  asm push r12
+  asm mov r12, rax
+  asm mov rsi, rcx
+  asm mov rdi, rdx
+  asm mov rbx, [rsi+8]
+  asm lea r9, [rbx+1]
+  asm test r12, r12
+  asm jz .gX
+  asm cmp [r12], r9
+  asm jae .hX
+  asm .gX:
+  asm mov rcx, r9
+  asm shr rcx, 1
+  asm lea r9, [r9+rcx+2]
+  asm cmp r9, 100000
+  asm ja _aeloxis_oom
+  asm lea rcx, [r9*8+39]
+  asm and rcx, -16
+  asm mov rdx, [_aeloxis_arena_off]
+  asm lea r8, [rdx+rcx]
+  asm cmp r8, 1048576
+  asm ja _aeloxis_oom
+  asm mov [_aeloxis_arena_off], r8
+  asm lea rax, [_aeloxis_arena]
+  asm add rax, rdx
+  asm mov r12, rax
+  asm mov [r12], r9
+  asm .hX:
+  asm xor ecx, ecx
+  asm xor r10d, r10d
+  asm .lp:
+  asm cmp rcx, rbx
+  asm jae .dn
+  asm mov rax, [rsi+rcx*8+24]
+  asm mul rdi
+  asm add rax, r10
+  asm adc rdx, 0
+  asm mov [r12+rcx*8+24], rax
+  asm mov r10, rdx
+  asm inc rcx
+  asm jmp .lp
+  asm .dn:
+  asm mov [r12+rbx*8+24], r10
+  asm lea rcx, [rbx+1]
+  asm .trX:
+  asm test rcx, rcx
+  asm jz .tzX
+  asm cmp qword [r12+rcx*8+16], 0
+  asm jne .tzX
+  asm dec rcx
+  asm jmp .trX
+  asm .tzX:
+  asm mov [r12+8], rcx
+  asm mov rax, r12
+  asm pop r12
+  asm pop rdi
+  asm pop rsi
+  asm pop rbx
+end
+
+fn bi_divs(r, a, d) mem
+  asm push rbx
+  asm push rsi
+  asm push rdi
+  asm push r12
+  asm mov r12, rax
+  asm mov rsi, rcx
+  asm mov rdi, rdx
+  asm test rdi, rdi
+  asm jz .err
+  asm mov rbx, [rsi+8]
+  asm lea r9, [rbx+1]
+  asm test r12, r12
+  asm jz .gX
+  asm cmp [r12], r9
+  asm jae .hX
+  asm .gX:
+  asm mov rcx, r9
+  asm shr rcx, 1
+  asm lea r9, [r9+rcx+2]
+  asm cmp r9, 100000
+  asm ja _aeloxis_oom
+  asm lea rcx, [r9*8+39]
+  asm and rcx, -16
+  asm mov rdx, [_aeloxis_arena_off]
+  asm lea r8, [rdx+rcx]
+  asm cmp r8, 1048576
+  asm ja _aeloxis_oom
+  asm mov [_aeloxis_arena_off], r8
+  asm lea rax, [_aeloxis_arena]
+  asm add rax, rdx
+  asm mov r12, rax
+  asm mov [r12], r9
+  asm .hX:
+  asm xor edx, edx
+  asm mov rcx, rbx
+  asm .lp:
+  asm test rcx, rcx
+  asm jz .dn
+  asm dec rcx
+  asm mov rax, [rsi+rcx*8+24]
+  asm div rdi
+  asm mov [r12+rcx*8+24], rax
+  asm jmp .lp
+  asm .dn:
+  asm mov [r12+16], rdx
+  asm mov rcx, rbx
+  asm .trX:
+  asm test rcx, rcx
+  asm jz .tzX
+  asm cmp qword [r12+rcx*8+16], 0
+  asm jne .tzX
+  asm dec rcx
+  asm jmp .trX
+  asm .tzX:
+  asm mov [r12+8], rcx
+  asm mov rax, r12
+  asm jmp .out
+  asm .err:
+  asm xor eax, eax
+  asm .out:
+  asm pop r12
+  asm pop rdi
+  asm pop rsi
+  asm pop rbx
+end
+
+fn bi_from_str(s) mem
+  asm push rbx
+  asm push rsi
+  asm push rdi
+  asm push r12
+  asm push r13
+  asm mov rsi, rax
+  asm xor ecx, ecx
+  asm .c:
+  asm movzx edx, byte [rsi+rcx]
+  asm sub edx, 48
+  asm cmp edx, 9
+  asm ja .cd
+  asm inc rcx
+  asm jmp .c
+  asm .cd:
+  asm mov r13, rcx
+  asm mov rax, rcx
+  asm xor edx, edx
+  asm mov r8d, 19
+  asm div r8
+  asm lea r9, [rax+2]
+  asm xor r12d, r12d
+  asm test r12, r12
+  asm jz .gX
+  asm cmp [r12], r9
+  asm jae .hX
+  asm .gX:
+  asm mov rcx, r9
+  asm shr rcx, 1
+  asm lea r9, [r9+rcx+2]
+  asm cmp r9, 100000
+  asm ja _aeloxis_oom
+  asm lea rcx, [r9*8+39]
+  asm and rcx, -16
+  asm mov rdx, [_aeloxis_arena_off]
+  asm lea r8, [rdx+rcx]
+  asm cmp r8, 1048576
+  asm ja _aeloxis_oom
+  asm mov [_aeloxis_arena_off], r8
+  asm lea rax, [_aeloxis_arena]
+  asm add rax, rdx
+  asm mov r12, rax
+  asm mov [r12], r9
+  asm .hX:
+  asm xor ebx, ebx
+  asm xor ecx, ecx
+  asm .dl:
+  asm cmp rcx, r13
+  asm jae .done
+  asm movzx r10d, byte [rsi+rcx]
+  asm sub r10d, 48
+  asm xor edi, edi
+  asm .ml:
+  asm cmp rdi, rbx
+  asm jae .me
+  asm mov rax, [r12+rdi*8+24]
+  asm mov r11d, 10
+  asm mul r11
+  asm add rax, r10
+  asm adc rdx, 0
+  asm mov [r12+rdi*8+24], rax
+  asm mov r10, rdx
+  asm inc rdi
+  asm jmp .ml
+  asm .me:
+  asm test r10, r10
+  asm jz .nx
+  asm mov [r12+rbx*8+24], r10
+  asm inc rbx
+  asm .nx:
+  asm inc rcx
+  asm jmp .dl
+  asm .done:
+  asm mov [r12+8], rbx
+  asm mov rax, r12
+  asm pop r13
+  asm pop r12
+  asm pop rdi
+  asm pop rsi
+  asm pop rbx
+end
+
+fn bi_to_str(a) mem
+  asm push rbx
+  asm push rsi
+  asm push rdi
+  asm push rbp
+  asm push r12
+  asm push r13
+  asm mov rsi, rax
+  asm mov rbx, [rsi+8]
+  asm lea rax, [rbx*8+16]
+  asm lea rcx, [rbx*8+16+15]
+  asm and rcx, -16
+  asm mov rdx, [_aeloxis_arena_off]
+  asm lea r8, [rdx+rcx]
+  asm cmp r8, 1048576
+  asm ja _aeloxis_oom
+  asm mov [_aeloxis_arena_off], r8
+  asm lea rdi, [_aeloxis_arena]
+  asm add rdi, rdx
+  asm xor ecx, ecx
+  asm .cp:
+  asm cmp rcx, rbx
+  asm jae .cpd
+  asm mov rax, [rsi+rcx*8+24]
+  asm mov [rdi+rcx*8], rax
+  asm inc rcx
+  asm jmp .cp
+  asm .cpd:
+  asm lea rcx, [rbx+rbx*4]
+  asm shl rcx, 2
+  asm add rcx, 55
+  asm and rcx, -16
+  asm mov rdx, [_aeloxis_arena_off]
+  asm lea r8, [rdx+rcx]
+  asm cmp r8, 1048576
+  asm ja _aeloxis_oom
+  asm mov [_aeloxis_arena_off], r8
+  asm lea r12, [_aeloxis_arena]
+  asm add r12, rdx
+  asm lea rbp, [r12+rcx-1]
+  asm mov byte [rbp], 0
+  asm test rbx, rbx
+  asm jnz .nz
+  asm dec rbp
+  asm mov byte [rbp], 48
+  asm .nz:
+  asm mov r13, 1000000000000000000
+  asm .big:
+  asm test rbx, rbx
+  asm jz .strip
+  asm xor edx, edx
+  asm mov rcx, rbx
+  asm .dv:
+  asm dec rcx
+  asm mov rax, [rdi+rcx*8]
+  asm div r13
+  asm mov [rdi+rcx*8], rax
+  asm test rcx, rcx
+  asm jnz .dv
+  asm .tw:
+  asm test rbx, rbx
+  asm jz .dg
+  asm cmp qword [rdi+rbx*8-8], 0
+  asm jne .dg
+  asm dec rbx
+  asm jmp .tw
+  asm .dg:
+  asm mov r8, rdx
+  asm mov ecx, 18
+  asm .dd:
+  asm mov rax, r8
+  asm xor edx, edx
+  asm mov r11d, 10
+  asm div r11
+  asm mov r8, rax
+  asm add dl, 48
+  asm dec rbp
+  asm mov [rbp], dl
+  asm dec ecx
+  asm jnz .dd
+  asm jmp .big
+  asm .strip:
+  asm cmp byte [rbp], 48
+  asm jne .fin
+  asm cmp byte [rbp+1], 0
+  asm je .fin
+  asm inc rbp
+  asm jmp .strip
+  asm .fin:
+  asm mov rax, rbp
+  asm pop r13
+  asm pop r12
+  asm pop rbp
+  asm pop rdi
+  asm pop rsi
+  asm pop rbx
+end
+
+fn bi_shl(r, a, k) mem
+  asm push rbx
+  asm push rsi
+  asm push rdi
+  asm push rbp
+  asm push r12
+  asm push r13
+  asm push r14
+  asm mov r12, rax
+  asm mov rsi, rcx
+  asm mov rbp, rdx
+  asm shr rbp, 6
+  asm and edx, 63
+  asm mov r13, rdx
+  asm mov rdi, [rsi+8]
+  asm lea r9, [rdi+rbp+1]
+  asm test r12, r12
+  asm jz .gX
+  asm cmp [r12], r9
+  asm jae .hX
+  asm .gX:
+  asm mov rcx, r9
+  asm shr rcx, 1
+  asm lea r9, [r9+rcx+2]
+  asm cmp r9, 100000
+  asm ja _aeloxis_oom
+  asm lea rcx, [r9*8+39]
+  asm and rcx, -16
+  asm mov rdx, [_aeloxis_arena_off]
+  asm lea r8, [rdx+rcx]
+  asm cmp r8, 1048576
+  asm ja _aeloxis_oom
+  asm mov [_aeloxis_arena_off], r8
+  asm lea rax, [_aeloxis_arena]
+  asm add rax, rdx
+  asm mov r12, rax
+  asm mov [r12], r9
+  asm .hX:
+  asm mov rcx, r13
+  asm mov rbx, rdi
+  asm add rbx, rbp
+  asm .lp:
+  asm xor r8d, r8d
+  asm xor edx, edx
+  asm mov rax, rbx
+  asm sub rax, rbp
+  asm js .st
+  asm cmp rax, rdi
+  asm jae .nh
+  asm mov r8, [rsi+rax*8+24]
+  asm .nh:
+  asm dec rax
+  asm js .st
+  asm cmp rax, rdi
+  asm jae .st
+  asm mov rdx, [rsi+rax*8+24]
+  asm .st:
+  asm shld r8, rdx, cl
+  asm mov [r12+rbx*8+24], r8
+  asm test rbx, rbx
+  asm jz .dn
+  asm dec rbx
+  asm jmp .lp
+  asm .dn:
+  asm lea rcx, [rdi+rbp+1]
+  asm .trX:
+  asm test rcx, rcx
+  asm jz .tzX
+  asm cmp qword [r12+rcx*8+16], 0
+  asm jne .tzX
+  asm dec rcx
+  asm jmp .trX
+  asm .tzX:
+  asm mov [r12+8], rcx
+  asm mov rax, r12
+  asm pop r14
+  asm pop r13
+  asm pop r12
+  asm pop rbp
+  asm pop rdi
+  asm pop rsi
+  asm pop rbx
+end
+
+fn bi_shr(r, a, k) mem
+  asm push rbx
+  asm push rsi
+  asm push rdi
+  asm push rbp
+  asm push r12
+  asm push r13
+  asm push r14
+  asm mov r12, rax
+  asm mov rsi, rcx
+  asm mov rbp, rdx
+  asm shr rbp, 6
+  asm and edx, 63
+  asm mov r13, rdx
+  asm mov rdi, [rsi+8]
+  asm lea r9, [rdi+1]
+  asm test r12, r12
+  asm jz .gX
+  asm cmp [r12], r9
+  asm jae .hX
+  asm .gX:
+  asm mov rcx, r9
+  asm shr rcx, 1
+  asm lea r9, [r9+rcx+2]
+  asm cmp r9, 100000
+  asm ja _aeloxis_oom
+  asm lea rcx, [r9*8+39]
+  asm and rcx, -16
+  asm mov rdx, [_aeloxis_arena_off]
+  asm lea r8, [rdx+rcx]
+  asm cmp r8, 1048576
+  asm ja _aeloxis_oom
+  asm mov [_aeloxis_arena_off], r8
+  asm lea rax, [_aeloxis_arena]
+  asm add rax, rdx
+  asm mov r12, rax
+  asm mov [r12], r9
+  asm .hX:
+  asm mov rcx, r13
+  asm cmp rbp, rdi
+  asm jae .zero
+  asm mov r14, rdi
+  asm sub r14, rbp
+  asm xor ebx, ebx
+  asm .lp:
+  asm cmp rbx, r14
+  asm jae .dn
+  asm lea rax, [rbx+rbp]
+  asm mov r8, [rsi+rax*8+24]
+  asm xor edx, edx
+  asm inc rax
+  asm cmp rax, rdi
+  asm jae .st
+  asm mov rdx, [rsi+rax*8+24]
+  asm .st:
+  asm shrd r8, rdx, cl
+  asm mov [r12+rbx*8+24], r8
+  asm inc rbx
+  asm jmp .lp
+  asm .dn:
+  asm mov rcx, r14
+  asm jmp .trX
+  asm .zero:
+  asm xor ecx, ecx
+  asm .trX:
+  asm test rcx, rcx
+  asm jz .tzX
+  asm cmp qword [r12+rcx*8+16], 0
+  asm jne .tzX
+  asm dec rcx
+  asm jmp .trX
+  asm .tzX:
+  asm mov [r12+8], rcx
+  asm mov rax, r12
+  asm pop r14
+  asm pop r13
+  asm pop r12
+  asm pop rbp
+  asm pop rdi
+  asm pop rsi
+  asm pop rbx
+end
+
+fn bi_div(r, a, b) mem
+  asm push rbx
+  asm push rsi
+  asm push rdi
+  asm push rbp
+  asm push r12
+  asm push r13
+  asm push r14
+  asm push r15
+  asm mov r12, rax
+  asm mov rsi, rcx
+  asm mov rdi, rdx
+  asm mov r13, [rsi+8]
+  asm mov r14, [rdi+8]
+  asm test r14, r14
+  asm jz .err
+  asm cmp r12, rsi
+  asm je .z1
+  asm cmp r12, rdi
+  asm jne .ok1
+  asm .z1:
+  asm xor r12d, r12d
+  asm .ok1:
+  asm lea r9, [r13+1]
+  asm test r12, r12
+  asm jz .gX
+  asm cmp [r12], r9
+  asm jae .hX
+  asm .gX:
+  asm mov rcx, r9
+  asm shr rcx, 1
+  asm lea r9, [r9+rcx+2]
+  asm cmp r9, 100000
+  asm ja _aeloxis_oom
+  asm lea rcx, [r9*8+39]
+  asm and rcx, -16
+  asm mov rdx, [_aeloxis_arena_off]
+  asm lea r8, [rdx+rcx]
+  asm cmp r8, 1048576
+  asm ja _aeloxis_oom
+  asm mov [_aeloxis_arena_off], r8
+  asm lea rax, [_aeloxis_arena]
+  asm add rax, rdx
+  asm mov r12, rax
+  asm mov [r12], r9
+  asm .hX:
+  asm lea rcx, [r14*8+8+15]
+  asm and rcx, -16
+  asm mov rdx, [_aeloxis_arena_off]
+  asm lea r8, [rdx+rcx]
+  asm cmp r8, 1048576
+  asm ja _aeloxis_oom
+  asm mov [_aeloxis_arena_off], r8
+  asm lea rbp, [_aeloxis_arena]
+  asm add rbp, rdx
+  asm xor ecx, ecx
+  asm xor eax, eax
+  asm .zq:
+  asm cmp rcx, r13
+  asm jae .zqd
+  asm mov [r12+rcx*8+24], rax
+  asm inc rcx
+  asm jmp .zq
+  asm .zqd:
+  asm mov rbx, r13
+  asm shl rbx, 6
+  asm .bl:
+  asm test rbx, rbx
+  asm jz .bd
+  asm dec rbx
+  asm mov rax, rbx
+  asm shr rax, 6
+  asm mov rcx, rbx
+  asm and ecx, 63
+  asm mov rdx, [rsi+rax*8+24]
+  asm shr rdx, cl
+  asm and edx, 1
+  asm mov r9, rdx
+  asm xor r8d, r8d
+  asm .sh:
+  asm cmp r8, r14
+  asm ja .shd
+  asm mov rax, [rbp+r8*8]
+  asm mov rcx, rax
+  asm shr rcx, 63
+  asm shl rax, 1
+  asm or rax, r9
+  asm mov [rbp+r8*8], rax
+  asm mov r9, rcx
+  asm inc r8
+  asm jmp .sh
+  asm .shd:
+  asm cmp qword [rbp+r14*8], 0
+  asm jne .ge
+  asm mov r8, r14
+  asm .cm:
+  asm test r8, r8
+  asm jz .ge
+  asm mov rax, [rbp+r8*8-8]
+  asm cmp rax, [rdi+r8*8+16]
+  asm ja .ge
+  asm jb .nx
+  asm dec r8
+  asm jmp .cm
+  asm .ge:
+  asm xor r8d, r8d
+  asm xor r9d, r9d
+  asm .sb:
+  asm cmp r8, r14
+  asm jae .sbd
+  asm mov rax, [rbp+r8*8]
+  asm sub rax, [rdi+r8*8+24]
+  asm setc r10b
+  asm sub rax, r9
+  asm adc r10b, 0
+  asm movzx r9d, r10b
+  asm mov [rbp+r8*8], rax
+  asm inc r8
+  asm jmp .sb
+  asm .sbd:
+  asm sub [rbp+r14*8], r9
+  asm mov rax, rbx
+  asm shr rax, 6
+  asm mov rcx, rbx
+  asm and ecx, 63
+  asm mov edx, 1
+  asm shl rdx, cl
+  asm or [r12+rax*8+24], rdx
+  asm .nx:
+  asm jmp .bl
+  asm .bd:
+  asm mov rcx, r13
+  asm .trX:
+  asm test rcx, rcx
+  asm jz .tzX
+  asm cmp qword [r12+rcx*8+16], 0
+  asm jne .tzX
+  asm dec rcx
+  asm jmp .trX
+  asm .tzX:
+  asm mov [r12+8], rcx
+  asm mov rax, r12
+  asm jmp .out
+  asm .err:
+  asm xor eax, eax
+  asm .out:
+  asm pop r15
+  asm pop r14
+  asm pop r13
+  asm pop r12
+  asm pop rbp
+  asm pop rdi
+  asm pop rsi
+  asm pop rbx
+end
+
+fn bi_mod(r, a, b) mem
+  asm push rbx
+  asm push rsi
+  asm push rdi
+  asm push rbp
+  asm push r12
+  asm push r13
+  asm push r14
+  asm push r15
+  asm mov r12, rax
+  asm mov rsi, rcx
+  asm mov rdi, rdx
+  asm mov r13, [rsi+8]
+  asm mov r14, [rdi+8]
+  asm test r14, r14
+  asm jz .err
+  asm lea r9, [r14+1]
+  asm test r12, r12
+  asm jz .gX
+  asm cmp [r12], r9
+  asm jae .hX
+  asm .gX:
+  asm mov rcx, r9
+  asm shr rcx, 1
+  asm lea r9, [r9+rcx+2]
+  asm cmp r9, 100000
+  asm ja _aeloxis_oom
+  asm lea rcx, [r9*8+39]
+  asm and rcx, -16
+  asm mov rdx, [_aeloxis_arena_off]
+  asm lea r8, [rdx+rcx]
+  asm cmp r8, 1048576
+  asm ja _aeloxis_oom
+  asm mov [_aeloxis_arena_off], r8
+  asm lea rax, [_aeloxis_arena]
+  asm add rax, rdx
+  asm mov r12, rax
+  asm mov [r12], r9
+  asm .hX:
+  asm lea rcx, [r14*8+8+15]
+  asm and rcx, -16
+  asm mov rdx, [_aeloxis_arena_off]
+  asm lea r8, [rdx+rcx]
+  asm cmp r8, 1048576
+  asm ja _aeloxis_oom
+  asm mov [_aeloxis_arena_off], r8
+  asm lea rbp, [_aeloxis_arena]
+  asm add rbp, rdx
+  asm mov rbx, r13
+  asm shl rbx, 6
+  asm .bl:
+  asm test rbx, rbx
+  asm jz .bd
+  asm dec rbx
+  asm mov rax, rbx
+  asm shr rax, 6
+  asm mov rcx, rbx
+  asm and ecx, 63
+  asm mov rdx, [rsi+rax*8+24]
+  asm shr rdx, cl
+  asm and edx, 1
+  asm mov r9, rdx
+  asm xor r8d, r8d
+  asm .sh:
+  asm cmp r8, r14
+  asm ja .shd
+  asm mov rax, [rbp+r8*8]
+  asm mov rcx, rax
+  asm shr rcx, 63
+  asm shl rax, 1
+  asm or rax, r9
+  asm mov [rbp+r8*8], rax
+  asm mov r9, rcx
+  asm inc r8
+  asm jmp .sh
+  asm .shd:
+  asm cmp qword [rbp+r14*8], 0
+  asm jne .ge
+  asm mov r8, r14
+  asm .cm:
+  asm test r8, r8
+  asm jz .ge
+  asm mov rax, [rbp+r8*8-8]
+  asm cmp rax, [rdi+r8*8+16]
+  asm ja .ge
+  asm jb .nx
+  asm dec r8
+  asm jmp .cm
+  asm .ge:
+  asm xor r8d, r8d
+  asm xor r9d, r9d
+  asm .sb:
+  asm cmp r8, r14
+  asm jae .sbd
+  asm mov rax, [rbp+r8*8]
+  asm sub rax, [rdi+r8*8+24]
+  asm setc r10b
+  asm sub rax, r9
+  asm adc r10b, 0
+  asm movzx r9d, r10b
+  asm mov [rbp+r8*8], rax
+  asm inc r8
+  asm jmp .sb
+  asm .sbd:
+  asm sub [rbp+r14*8], r9
+  asm .nx:
+  asm jmp .bl
+  asm .bd:
+  asm xor ecx, ecx
+  asm .cr:
+  asm cmp rcx, r14
+  asm jae .crd
+  asm mov rax, [rbp+rcx*8]
+  asm mov [r12+rcx*8+24], rax
+  asm inc rcx
+  asm jmp .cr
+  asm .crd:
+  asm mov rcx, r14
+  asm .trX:
+  asm test rcx, rcx
+  asm jz .tzX
+  asm cmp qword [r12+rcx*8+16], 0
+  asm jne .tzX
+  asm dec rcx
+  asm jmp .trX
+  asm .tzX:
+  asm mov [r12+8], rcx
+  asm mov rax, r12
+  asm jmp .out
+  asm .err:
+  asm xor eax, eax
+  asm .out:
+  asm pop r15
+  asm pop r14
+  asm pop r13
+  asm pop r12
+  asm pop rbp
+  asm pop rdi
+  asm pop rsi
+  asm pop rbx
+end
+

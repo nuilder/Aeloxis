@@ -1,0 +1,33 @@
+name: easter
+desc: Easter words: eggs, chicks and bunnies (the same program, only the command names look different)
+hint: a word theme: the words below mean the normal commands, so  hardware:bunny:burrow:dig.all  is  hardware:cpu:core:do.all . Words of a theme cannot be used as variable names. Themes can be mixed.
+doc egg            same as  pub
+doc chick          same as  scr
+doc lily           same as  con
+doc hunt           same as  if
+doc seek           same as  elif
+doc hop            same as  else
+doc bounce         same as  while
+doc dye            same as  for
+doc basket         same as  function
+doc bloom          same as  return
+doc chirp          same as  print
+doc nap            same as  break
+doc bunny          same as  cpu
+doc burrow         same as  core
+doc dig.all        same as  do.all
+alias egg pub
+alias chick scr
+alias lily con
+alias hunt if
+alias seek elif
+alias hop else
+alias bounce while
+alias dye for
+alias basket function
+alias bloom return
+alias chirp print
+alias nap break
+alias bunny cpu
+alias burrow core
+alias dig.all do.all

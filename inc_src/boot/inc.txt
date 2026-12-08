@@ -1,0 +1,146 @@
+name: boot
+desc: write your own OS: the BIOS boot info (boot drive, memory map) and the 80x25 VGA text screen, for programs built as kind boot
+hint: use with  aeloxis build ... boot  (a BIOS disk image). The screen is the VGA text memory at 0xB8000 and the boot info sits at 0x500, both filled/identity-mapped by the boot stub, so these commands only make sense in a boot image. NOT run-tested on a real machine or an emulator
+doc boot_drive()                        the BIOS drive number the machine booted from (0x80 = first hard disk)
+doc mem_count()                         number of entries in the BIOS memory map (INT 15h E820, at most 40)
+doc mem_get(i, field)                   memory-map entry i: field 0 = start address, 1 = length in bytes, 2 = type (1 = usable RAM, 2 = reserved, 3 = ACPI, ...); -1 when i is out of range
+doc mem_usable()                        total bytes of usable RAM (type 1) in the memory map
+doc vga_clear(attr)                     fill the text screen with spaces in colour attr (low 4 bits = text, high 4 bits = background; 7 = grey on black)
+doc vga_put(col, row, ch, attr)         put character code ch at column 0..79, row 0..24 with colour attr; -1 when outside the screen
+doc vga_puts(col, row, text, attr)      write a zero-terminated text from col,row on (a newline = next row); returns how many characters were written
+doc vga_cursor(col, row)                move the blinking text cursor
+cmd boot_drive 0 none
+  mov edx, 504h
+  movzx eax, byte [rdx]
+cmd mem_count 0 none
+  mov edx, 508h
+  movzx eax, word [rdx]
+cmd mem_get 2 none
+  mov r9d, 508h
+  movzx r8d, word [r9]
+  cmp rax, r8
+  jae .bad
+  imul rax, rax, 24
+  lea rdx, [rax+510h]
+  cmp rcx, 1
+  ja .t
+  mov rax, [rdx+rcx*8]
+  jmp .o
+  .t:
+  mov eax, [rdx+16]
+  jmp .o
+  .bad:
+  mov rax, -1
+  .o:
+cmd mem_usable 0 none
+  mov r9d, 508h
+  movzx r8d, word [r9]
+  mov edx, 510h
+  xor eax, eax
+  .l:
+  test r8d, r8d
+  jz .o
+  cmp dword [rdx+16], 1
+  jne .n
+  add rax, [rdx+8]
+  .n:
+  add rdx, 24
+  dec r8d
+  jmp .l
+  .o:
+cmd vga_clear 1 none
+  push rdi
+  and eax, 0FFh
+  shl eax, 8
+  or eax, 20h
+  mov edi, 0B8000h
+  mov ecx, 2000
+  rep stosw
+  xor eax, eax
+  pop rdi
+cmd vga_put 4 none
+  cmp rax, 80
+  jae .bad
+  cmp rcx, 25
+  jae .bad
+  imul rcx, rcx, 80
+  add rcx, rax
+  and r8d, 0FFh
+  shl r8d, 8
+  movzx edx, dl
+  or edx, r8d
+  mov r9d, 0B8000h
+  mov [r9+rcx*2], dx
+  xor eax, eax
+  jmp .o
+  .bad:
+  mov rax, -1
+  .o:
+cmd vga_puts 4 none
+  push rsi
+  push rdi
+  cmp rax, 80
+  jae .bad
+  cmp rcx, 25
+  jae .bad
+  mov rsi, rdx
+  imul rcx, rcx, 80
+  lea r9, [rcx+rax]
+  and r8d, 0FFh
+  shl r8d, 8
+  xor edi, edi
+  .l:
+  movzx r10d, byte [rsi]
+  test r10d, r10d
+  jz .done
+  inc rsi
+  cmp r10d, 10
+  jne .c
+  mov rax, r9
+  xor edx, edx
+  mov ecx, 80
+  div rcx
+  inc rax
+  imul r9, rax, 80
+  jmp .l
+  .c:
+  cmp r9, 2000
+  jae .done
+  or r10d, r8d
+  mov r11d, 0B8000h
+  mov [r11+r9*2], r10w
+  inc r9
+  inc edi
+  jmp .l
+  .done:
+  mov rax, rdi
+  jmp .o
+  .bad:
+  mov rax, -1
+  .o:
+  pop rdi
+  pop rsi
+cmd vga_cursor 2 none
+  cmp rax, 80
+  jae .bad
+  cmp rcx, 25
+  jae .bad
+  imul rcx, rcx, 80
+  add ecx, eax
+  mov edx, 3D4h
+  mov al, 0Fh
+  out dx, al
+  inc edx
+  mov al, cl
+  out dx, al
+  dec edx
+  mov al, 0Eh
+  out dx, al
+  inc edx
+  mov al, ch
+  out dx, al
+  xor eax, eax
+  jmp .o
+  .bad:
+  mov rax, -1
+  .o:

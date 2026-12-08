@@ -1,0 +1,2361 @@
+name: math
+desc: decimal numbers: IEEE double arithmetic, sin/cos/exp/log/pow, text <-> number
+hint: doubles live in normal variables as their 64 raw bits (the same bits  pub x float = 3.14  stores); f_* commands calculate with them; print them with f_print / prints(f_str(...)). x86-64 only
+doc f_add(a, b)                       a + b
+doc f_sub(a, b)                       a - b
+doc f_mul(a, b)                       a * b
+doc f_div(a, b)                       a / b (a/0 = infinity, 0/0 = nan, never stops)
+doc f_sqrt(a)                         square root (negative gives nan)
+doc f_neg(a)                          -a
+doc f_abs(a)                          |a|
+doc f_floor(a)                        round down  (needs SSE4.1)
+doc f_ceil(a)                         round up  (needs SSE4.1)
+doc f_trunc(a)                        cut off the fraction (round toward zero)  (needs SSE4.1)
+doc f_rint(a)                         round to the nearest, halves to even  (needs SSE4.1)
+doc f_round(a)                        round to the nearest whole number, halves away from zero
+doc f_int(n)                          the whole number n as a double
+doc f_toint(a)                        cut off the fraction, as a whole number (out of range = -9223372036854775808)
+doc f_lt(a, b)                        1 if a < b else 0 (0 if either is nan)
+doc f_le(a, b)                        1 if a <= b else 0 (0 if either is nan)
+doc f_gt(a, b)                        1 if a > b else 0 (0 if either is nan)
+doc f_ge(a, b)                        1 if a >= b else 0 (0 if either is nan)
+doc f_eq(a, b)                        1 if a == b else 0 (nan is never equal; 0 == -0)
+doc f_bits(a)                         the 64 bits of a float as a whole number (for exact comparisons / storing)
+doc f_frombits(n)                     the float that has these 64 bits (undo f_bits)
+doc f_isnan(a)                        1 if a is not a number
+doc f_isinf(a)                        1 if a is +infinity or -infinity
+doc f_min(a, b)                       the smaller (the other one if one is nan)
+doc f_max(a, b)                       the larger (the other one if one is nan)
+doc f_copysign(a, b)                  a with the sign of b
+doc f_dec(m, e)                       m * 10^e exactly as text would say it: f_dec(314, -2) = 3.14   (m, e whole numbers)
+doc f_parse(s)                        text such as "-12.5e3" (a string in memory, ends with 0) to a double
+doc f_str(a, digits, buf)             write a as text into buf (64 bytes is enough), digits = places after the point (0..17); 1e-5 .. 1e15 plain, others as 1.23e+20; returns buf (use prints(buf))
+doc f_print(a, digits)                show a as text and a new line (needs in:os)
+doc f_sin(a)                          sin of a (radians)
+doc f_cos(a)                          cos of a (radians)
+doc f_tan(a)                          tan of a (radians)
+doc f_asin(a)                         arc sin, result in radians (|a| > 1 gives nan)
+doc f_acos(a)                         arc cos, result in radians
+doc f_atan(a)                         arc tan, radians
+doc f_atan2(y, x)                     angle of the point (x, y), -pi..pi
+doc f_exp(a)                          e to the power a
+doc f_exp2(a)                         2 to the power a
+doc f_ln(a)                           natural logarithm (a <= 0 gives nan / -infinity)
+doc f_log2(a)                         logarithm base 2
+doc f_log10(a)                        logarithm base 10
+doc f_pow(a, b)                       a to the power b (a must be > 0)
+doc f_hypot(a, b)                     sqrt(a*a + b*b)
+doc f_mod(a, b)                       remainder of a / b, same sign as a (like C fmod)
+doc f_sinh(a)                         hyperbolic sin
+doc f_cosh(a)                         hyperbolic cos
+doc f_tanh(a)                         hyperbolic tan
+doc f_deg(a)                          radians -> degrees
+doc f_rad(a)                          degrees -> radians
+doc f_pi()                            pi
+doc f_e()                             e (Euler number)
+doc f_inf()                           +infinity
+doc f_nan()                           not a number
+cmd f_add 2 none
+  movq xmm0, rax
+  movq xmm1, rcx
+  addsd xmm0, xmm1
+  movq rax, xmm0
+cmd f_sub 2 none
+  movq xmm0, rax
+  movq xmm1, rcx
+  subsd xmm0, xmm1
+  movq rax, xmm0
+cmd f_mul 2 none
+  movq xmm0, rax
+  movq xmm1, rcx
+  mulsd xmm0, xmm1
+  movq rax, xmm0
+cmd f_div 2 none
+  movq xmm0, rax
+  movq xmm1, rcx
+  divsd xmm0, xmm1
+  movq rax, xmm0
+cmd f_sqrt 1 none
+  movq xmm0, rax
+  sqrtsd xmm0, xmm0
+  movq rax, xmm0
+cmd f_neg 1 none
+  btc rax, 63
+cmd f_abs 1 none
+  btr rax, 63
+cmd f_floor 1 none
+  movq xmm0, rax
+  roundsd xmm0, xmm0, 1
+  movq rax, xmm0
+cmd f_ceil 1 none
+  movq xmm0, rax
+  roundsd xmm0, xmm0, 2
+  movq rax, xmm0
+cmd f_trunc 1 none
+  movq xmm0, rax
+  roundsd xmm0, xmm0, 3
+  movq rax, xmm0
+cmd f_rint 1 none
+  movq xmm0, rax
+  roundsd xmm0, xmm0, 0
+  movq rax, xmm0
+cmd f_round 1 none
+  movq xmm0, rax
+  roundsd xmm1, xmm0, 3
+  movapd xmm2, xmm0
+  subsd xmm2, xmm1
+  movq rcx, xmm2
+  btr rcx, 63
+  mov rdx, 0x3FE0000000000000
+  cmp rcx, rdx
+  jb @f
+  mov rdx, 0x3FF0000000000000
+  test rax, rax
+  jns .p
+  mov rdx, 0xBFF0000000000000
+  .p:
+  movq xmm2, rdx
+  addsd xmm1, xmm2
+  @@:
+  movq rax, xmm1
+cmd f_int 1 none
+  cvtsi2sd xmm0, rax
+  movq rax, xmm0
+cmd f_toint 1 none
+  movq xmm0, rax
+  cvttsd2si rax, xmm0
+cmd f_lt 2 none
+  movq xmm0, rcx
+  movq xmm1, rax
+  xor eax, eax
+  ucomisd xmm0, xmm1
+  seta al
+cmd f_le 2 none
+  movq xmm0, rcx
+  movq xmm1, rax
+  xor eax, eax
+  ucomisd xmm0, xmm1
+  setae al
+cmd f_gt 2 none
+  movq xmm0, rax
+  movq xmm1, rcx
+  xor eax, eax
+  ucomisd xmm0, xmm1
+  seta al
+cmd f_ge 2 none
+  movq xmm0, rax
+  movq xmm1, rcx
+  xor eax, eax
+  ucomisd xmm0, xmm1
+  setae al
+cmd f_eq 2 none
+  movq xmm0, rax
+  movq xmm1, rcx
+  xor eax, eax
+  ucomisd xmm0, xmm1
+  jp @f
+  sete al
+  @@:
+cmd f_bits 1 none
+  nop
+cmd f_frombits 1 none
+  nop
+cmd f_isnan 1 none
+  movq xmm0, rax
+  xor eax, eax
+  ucomisd xmm0, xmm0
+  setp al
+cmd f_isinf 1 none
+  btr rax, 63
+  mov rcx, 0x7FF0000000000000
+  cmp rax, rcx
+  sete al
+  movzx eax, al
+cmd f_min 2 none
+  movq xmm0, rax
+  movq xmm1, rcx
+  ucomisd xmm0, xmm0
+  jp .n
+  ucomisd xmm1, xmm1
+  jp @f
+  minsd xmm0, xmm1
+  jmp @f
+  .n:
+  movapd xmm0, xmm1
+  @@:
+  movq rax, xmm0
+cmd f_max 2 none
+  movq xmm0, rax
+  movq xmm1, rcx
+  ucomisd xmm0, xmm0
+  jp .n
+  ucomisd xmm1, xmm1
+  jp @f
+  maxsd xmm0, xmm1
+  jmp @f
+  .n:
+  movapd xmm0, xmm1
+  @@:
+  movq rax, xmm0
+cmd f_copysign 2 none
+  btr rax, 63
+  shr rcx, 63
+  shl rcx, 63
+  or rax, rcx
+cmd f_dec 2 none
+  if ~ definite _f_helpers
+    jmp _f_helpers_skip
+  _f_helpers:
+  _f_p10:
+    fld1
+    push 10
+    fild qword [rsp]
+    add rsp, 8
+  .l:
+    test ecx, ecx
+    jz .d
+    test cl, 1
+    jz .s
+    fmul st1, st0
+  .s:
+    fmul st0, st0
+    shr ecx, 1
+    jmp .l
+  .d:
+    fstp st0
+    ret
+  _f_u64:
+    push rbx
+    sub rsp, 32
+    lea rbx, [rsp+32]
+    mov r8d, 10
+  .d:
+    xor edx, edx
+    div r8
+    add dl, 48
+    dec rbx
+    mov [rbx], dl
+    dec ecx
+    test rax, rax
+    jnz .d
+  .p:
+    test ecx, ecx
+    jle .c
+    dec rbx
+    mov byte [rbx], 48
+    dec ecx
+    jmp .p
+  .c:
+    lea rdx, [rsp+32]
+  .c2:
+    cmp rbx, rdx
+    jae .e
+    mov al, [rbx]
+    mov [rdi], al
+    inc rdi
+    inc rbx
+    jmp .c2
+  .e:
+    add rsp, 32
+    pop rbx
+    ret
+  _f_str:
+    push rbx
+    push rsi
+    push rdi
+    push r12
+    push r13
+    sub rsp, 32
+    mov rdi, rdx
+    mov rbx, rdx
+    mov r12, rcx
+    cmp r12, 17
+    jbe .dok
+    mov r12d, 17
+  .dok:
+    test rax, rax
+    jns .pos
+    mov byte [rdi], 45
+    inc rdi
+    btr rax, 63
+  .pos:
+    mov [rsp], rax
+    mov rcx, rax
+    shr rcx, 52
+    cmp ecx, 0x7FF
+    jne .fin
+    mov rcx, 0x000FFFFFFFFFFFFF
+    test rax, rcx
+    jnz .nan
+    mov dword [rdi], 0x00666E69
+    add rdi, 3
+    jmp .done
+  .nan:
+    mov dword [rdi], 0x006E616E
+    add rdi, 3
+    jmp .done
+  .fin:
+    fld qword [rsp]
+    test rax, rax
+    jz .fixed
+    mov rcx, 0x430C6BF526340000
+    cmp rax, rcx
+    jae .sci
+    mov rcx, 0x3EE4F8B588E368F1
+    cmp rax, rcx
+    jb .sci
+  .fixed:
+    movq xmm0, rax
+    cvttsd2si r13, xmm0
+    push r13
+    fild qword [rsp]
+    add rsp, 8
+    fsubp st1, st0
+    mov ecx, r12d
+    call _f_p10
+    fmulp st1, st0
+    fistp qword [rsp+8]
+    mov rax, 1
+    mov ecx, r12d
+    jecxz .pd
+  .pl:
+    lea rax, [rax+rax*4]
+    add rax, rax
+    dec ecx
+    jnz .pl
+  .pd:
+    mov rsi, rax
+    mov rax, [rsp+8]
+    cmp rax, rsi
+    jb .nc
+    sub rax, rsi
+    inc r13
+  .nc:
+    mov [rsp+8], rax
+    mov rax, r13
+    mov ecx, 1
+    call _f_u64
+    test r12d, r12d
+    jz .done
+    mov byte [rdi], 46
+    inc rdi
+    mov rax, [rsp+8]
+    mov ecx, r12d
+    call _f_u64
+    jmp .done
+  .sci:
+    fldlg2
+    fld st1
+    fyl2x
+    fstp qword [rsp+8]
+    movsd xmm0, [rsp+8]
+    cvttsd2si r13, xmm0
+    cvtsi2sd xmm1, r13
+    ucomisd xmm0, xmm1
+    jae .e1
+    dec r13
+  .e1:
+    mov rcx, r13
+    test r13, r13
+    jns .e2
+    neg rcx
+    call _f_p10
+    fmulp st1, st0
+    jmp .sc
+  .e2:
+    call _f_p10
+    fdivp st1, st0
+  .sc:
+    fld1
+    fcomip st1
+    jbe .c1
+    push 10
+    fild qword [rsp]
+    add rsp, 8
+    fmulp st1, st0
+    dec r13
+  .c1:
+    push 10
+    fild qword [rsp]
+    add rsp, 8
+    fcomip st1
+    ja .c2
+    push 10
+    fild qword [rsp]
+    add rsp, 8
+    fdivp st1, st0
+    inc r13
+  .c2:
+    mov ecx, r12d
+    call _f_p10
+    fmulp st1, st0
+    fistp qword [rsp+8]
+    mov rax, 1
+    mov ecx, r12d
+    jecxz .qd
+  .ql:
+    lea rax, [rax+rax*4]
+    add rax, rax
+    dec ecx
+    jnz .ql
+  .qd:
+    mov rsi, rax
+    lea rcx, [rax+rax*4]
+    add rcx, rcx
+    mov rax, [rsp+8]
+    cmp rax, rcx
+    jb .q2
+    mov rax, rsi
+    inc r13
+  .q2:
+    xor edx, edx
+    div rsi
+    add al, 48
+    mov [rdi], al
+    inc rdi
+    test r12d, r12d
+    jz .ex
+    mov byte [rdi], 46
+    inc rdi
+    mov rax, rdx
+    mov ecx, r12d
+    call _f_u64
+  .ex:
+    mov byte [rdi], 101
+    inc rdi
+    mov rax, r13
+    mov byte [rdi], 43
+    test rax, rax
+    jns .x1
+    mov byte [rdi], 45
+    neg rax
+  .x1:
+    inc rdi
+    mov ecx, 2
+    call _f_u64
+  .done:
+    mov byte [rdi], 0
+    mov rax, rbx
+    mov rdx, rdi
+    add rsp, 32
+    pop r13
+    pop r12
+    pop rdi
+    pop rsi
+    pop rbx
+    ret
+  _f_parse:
+    push rbx
+    push rsi
+    mov rsi, rax
+    xor ebx, ebx
+    xor r10d, r10d
+    xor r9d, r9d
+    xor r11d, r11d
+  .ws:
+    mov al, [rsi]
+    cmp al, 32
+    je .w1
+    cmp al, 9
+    jne .sg
+  .w1:
+    inc rsi
+    jmp .ws
+  .sg:
+    cmp al, 45
+    jne .s2
+    mov r9d, 1
+    inc rsi
+    jmp .dig
+  .s2:
+    cmp al, 43
+    jne .dig
+    inc rsi
+  .dig:
+    movzx eax, byte [rsi]
+    sub eax, 48
+    cmp eax, 9
+    ja .dot
+    inc rsi
+    cmp r11d, 18
+    jae .drop
+    imul rbx, rbx, 10
+    add rbx, rax
+    test rbx, rbx
+    jz .dig
+    inc r11d
+    jmp .dig
+  .drop:
+    inc r10d
+    jmp .dig
+  .dot:
+    cmp byte [rsi], 46
+    jne .exp
+    inc rsi
+  .fr:
+    movzx eax, byte [rsi]
+    sub eax, 48
+    cmp eax, 9
+    ja .exp
+    inc rsi
+    cmp r11d, 18
+    jae .fr
+    imul rbx, rbx, 10
+    add rbx, rax
+    dec r10d
+    test rbx, rbx
+    jz .fr
+    inc r11d
+    jmp .fr
+  .exp:
+    mov al, [rsi]
+    or al, 0x20
+    cmp al, 101
+    jne .calc
+    inc rsi
+    xor r8d, r8d
+    cmp byte [rsi], 45
+    jne .e3
+    mov r8d, 1
+    inc rsi
+    jmp .e4
+  .e3:
+    cmp byte [rsi], 43
+    jne .e4
+    inc rsi
+  .e4:
+    xor ecx, ecx
+  .e5:
+    movzx eax, byte [rsi]
+    sub eax, 48
+    cmp eax, 9
+    ja .e6
+    inc rsi
+    cmp ecx, 100000
+    jae .e5
+    imul ecx, ecx, 10
+    add ecx, eax
+    jmp .e5
+  .e6:
+    test r8d, r8d
+    jz .e7
+    neg ecx
+  .e7:
+    add r10d, ecx
+  .calc:
+    push rbx
+    fild qword [rsp]
+    add rsp, 8
+    mov ecx, r10d
+    test ecx, ecx
+    jz .sgn
+    js .ng
+    cmp ecx, 6000
+    jbe .pp
+    mov ecx, 6000
+  .pp:
+    call _f_p10
+    fmulp st1, st0
+    jmp .sgn
+  .ng:
+    neg ecx
+    cmp ecx, 6000
+    jbe .pn
+    mov ecx, 6000
+  .pn:
+    call _f_p10
+    fdivp st1, st0
+  .sgn:
+    sub rsp, 8
+    fstp qword [rsp]
+    pop rax
+    test r9d, r9d
+    jz .rt
+    btc rax, 63
+  .rt:
+    pop rsi
+    pop rbx
+    ret
+  _f_helpers_skip:
+  end if
+  push rax
+  fild qword [rsp]
+  add rsp, 8
+  test rcx, rcx
+  jz @f
+  js .n
+  cmp rcx, 6000
+  jbe .p
+  mov ecx, 6000
+  .p:
+  call _f_p10
+  fmulp st1, st0
+  jmp @f
+  .n:
+  neg rcx
+  cmp rcx, 6000
+  jbe .q
+  mov ecx, 6000
+  .q:
+  call _f_p10
+  fdivp st1, st0
+  @@:
+  sub rsp, 8
+  fstp qword [rsp]
+  pop rax
+cmd f_parse 1 none
+  if ~ definite _f_helpers
+    jmp _f_helpers_skip
+  _f_helpers:
+  _f_p10:
+    fld1
+    push 10
+    fild qword [rsp]
+    add rsp, 8
+  .l:
+    test ecx, ecx
+    jz .d
+    test cl, 1
+    jz .s
+    fmul st1, st0
+  .s:
+    fmul st0, st0
+    shr ecx, 1
+    jmp .l
+  .d:
+    fstp st0
+    ret
+  _f_u64:
+    push rbx
+    sub rsp, 32
+    lea rbx, [rsp+32]
+    mov r8d, 10
+  .d:
+    xor edx, edx
+    div r8
+    add dl, 48
+    dec rbx
+    mov [rbx], dl
+    dec ecx
+    test rax, rax
+    jnz .d
+  .p:
+    test ecx, ecx
+    jle .c
+    dec rbx
+    mov byte [rbx], 48
+    dec ecx
+    jmp .p
+  .c:
+    lea rdx, [rsp+32]
+  .c2:
+    cmp rbx, rdx
+    jae .e
+    mov al, [rbx]
+    mov [rdi], al
+    inc rdi
+    inc rbx
+    jmp .c2
+  .e:
+    add rsp, 32
+    pop rbx
+    ret
+  _f_str:
+    push rbx
+    push rsi
+    push rdi
+    push r12
+    push r13
+    sub rsp, 32
+    mov rdi, rdx
+    mov rbx, rdx
+    mov r12, rcx
+    cmp r12, 17
+    jbe .dok
+    mov r12d, 17
+  .dok:
+    test rax, rax
+    jns .pos
+    mov byte [rdi], 45
+    inc rdi
+    btr rax, 63
+  .pos:
+    mov [rsp], rax
+    mov rcx, rax
+    shr rcx, 52
+    cmp ecx, 0x7FF
+    jne .fin
+    mov rcx, 0x000FFFFFFFFFFFFF
+    test rax, rcx
+    jnz .nan
+    mov dword [rdi], 0x00666E69
+    add rdi, 3
+    jmp .done
+  .nan:
+    mov dword [rdi], 0x006E616E
+    add rdi, 3
+    jmp .done
+  .fin:
+    fld qword [rsp]
+    test rax, rax
+    jz .fixed
+    mov rcx, 0x430C6BF526340000
+    cmp rax, rcx
+    jae .sci
+    mov rcx, 0x3EE4F8B588E368F1
+    cmp rax, rcx
+    jb .sci
+  .fixed:
+    movq xmm0, rax
+    cvttsd2si r13, xmm0
+    push r13
+    fild qword [rsp]
+    add rsp, 8
+    fsubp st1, st0
+    mov ecx, r12d
+    call _f_p10
+    fmulp st1, st0
+    fistp qword [rsp+8]
+    mov rax, 1
+    mov ecx, r12d
+    jecxz .pd
+  .pl:
+    lea rax, [rax+rax*4]
+    add rax, rax
+    dec ecx
+    jnz .pl
+  .pd:
+    mov rsi, rax
+    mov rax, [rsp+8]
+    cmp rax, rsi
+    jb .nc
+    sub rax, rsi
+    inc r13
+  .nc:
+    mov [rsp+8], rax
+    mov rax, r13
+    mov ecx, 1
+    call _f_u64
+    test r12d, r12d
+    jz .done
+    mov byte [rdi], 46
+    inc rdi
+    mov rax, [rsp+8]
+    mov ecx, r12d
+    call _f_u64
+    jmp .done
+  .sci:
+    fldlg2
+    fld st1
+    fyl2x
+    fstp qword [rsp+8]
+    movsd xmm0, [rsp+8]
+    cvttsd2si r13, xmm0
+    cvtsi2sd xmm1, r13
+    ucomisd xmm0, xmm1
+    jae .e1
+    dec r13
+  .e1:
+    mov rcx, r13
+    test r13, r13
+    jns .e2
+    neg rcx
+    call _f_p10
+    fmulp st1, st0
+    jmp .sc
+  .e2:
+    call _f_p10
+    fdivp st1, st0
+  .sc:
+    fld1
+    fcomip st1
+    jbe .c1
+    push 10
+    fild qword [rsp]
+    add rsp, 8
+    fmulp st1, st0
+    dec r13
+  .c1:
+    push 10
+    fild qword [rsp]
+    add rsp, 8
+    fcomip st1
+    ja .c2
+    push 10
+    fild qword [rsp]
+    add rsp, 8
+    fdivp st1, st0
+    inc r13
+  .c2:
+    mov ecx, r12d
+    call _f_p10
+    fmulp st1, st0
+    fistp qword [rsp+8]
+    mov rax, 1
+    mov ecx, r12d
+    jecxz .qd
+  .ql:
+    lea rax, [rax+rax*4]
+    add rax, rax
+    dec ecx
+    jnz .ql
+  .qd:
+    mov rsi, rax
+    lea rcx, [rax+rax*4]
+    add rcx, rcx
+    mov rax, [rsp+8]
+    cmp rax, rcx
+    jb .q2
+    mov rax, rsi
+    inc r13
+  .q2:
+    xor edx, edx
+    div rsi
+    add al, 48
+    mov [rdi], al
+    inc rdi
+    test r12d, r12d
+    jz .ex
+    mov byte [rdi], 46
+    inc rdi
+    mov rax, rdx
+    mov ecx, r12d
+    call _f_u64
+  .ex:
+    mov byte [rdi], 101
+    inc rdi
+    mov rax, r13
+    mov byte [rdi], 43
+    test rax, rax
+    jns .x1
+    mov byte [rdi], 45
+    neg rax
+  .x1:
+    inc rdi
+    mov ecx, 2
+    call _f_u64
+  .done:
+    mov byte [rdi], 0
+    mov rax, rbx
+    mov rdx, rdi
+    add rsp, 32
+    pop r13
+    pop r12
+    pop rdi
+    pop rsi
+    pop rbx
+    ret
+  _f_parse:
+    push rbx
+    push rsi
+    mov rsi, rax
+    xor ebx, ebx
+    xor r10d, r10d
+    xor r9d, r9d
+    xor r11d, r11d
+  .ws:
+    mov al, [rsi]
+    cmp al, 32
+    je .w1
+    cmp al, 9
+    jne .sg
+  .w1:
+    inc rsi
+    jmp .ws
+  .sg:
+    cmp al, 45
+    jne .s2
+    mov r9d, 1
+    inc rsi
+    jmp .dig
+  .s2:
+    cmp al, 43
+    jne .dig
+    inc rsi
+  .dig:
+    movzx eax, byte [rsi]
+    sub eax, 48
+    cmp eax, 9
+    ja .dot
+    inc rsi
+    cmp r11d, 18
+    jae .drop
+    imul rbx, rbx, 10
+    add rbx, rax
+    test rbx, rbx
+    jz .dig
+    inc r11d
+    jmp .dig
+  .drop:
+    inc r10d
+    jmp .dig
+  .dot:
+    cmp byte [rsi], 46
+    jne .exp
+    inc rsi
+  .fr:
+    movzx eax, byte [rsi]
+    sub eax, 48
+    cmp eax, 9
+    ja .exp
+    inc rsi
+    cmp r11d, 18
+    jae .fr
+    imul rbx, rbx, 10
+    add rbx, rax
+    dec r10d
+    test rbx, rbx
+    jz .fr
+    inc r11d
+    jmp .fr
+  .exp:
+    mov al, [rsi]
+    or al, 0x20
+    cmp al, 101
+    jne .calc
+    inc rsi
+    xor r8d, r8d
+    cmp byte [rsi], 45
+    jne .e3
+    mov r8d, 1
+    inc rsi
+    jmp .e4
+  .e3:
+    cmp byte [rsi], 43
+    jne .e4
+    inc rsi
+  .e4:
+    xor ecx, ecx
+  .e5:
+    movzx eax, byte [rsi]
+    sub eax, 48
+    cmp eax, 9
+    ja .e6
+    inc rsi
+    cmp ecx, 100000
+    jae .e5
+    imul ecx, ecx, 10
+    add ecx, eax
+    jmp .e5
+  .e6:
+    test r8d, r8d
+    jz .e7
+    neg ecx
+  .e7:
+    add r10d, ecx
+  .calc:
+    push rbx
+    fild qword [rsp]
+    add rsp, 8
+    mov ecx, r10d
+    test ecx, ecx
+    jz .sgn
+    js .ng
+    cmp ecx, 6000
+    jbe .pp
+    mov ecx, 6000
+  .pp:
+    call _f_p10
+    fmulp st1, st0
+    jmp .sgn
+  .ng:
+    neg ecx
+    cmp ecx, 6000
+    jbe .pn
+    mov ecx, 6000
+  .pn:
+    call _f_p10
+    fdivp st1, st0
+  .sgn:
+    sub rsp, 8
+    fstp qword [rsp]
+    pop rax
+    test r9d, r9d
+    jz .rt
+    btc rax, 63
+  .rt:
+    pop rsi
+    pop rbx
+    ret
+  _f_helpers_skip:
+  end if
+  call _f_parse
+cmd f_str 3 none
+  if ~ definite _f_helpers
+    jmp _f_helpers_skip
+  _f_helpers:
+  _f_p10:
+    fld1
+    push 10
+    fild qword [rsp]
+    add rsp, 8
+  .l:
+    test ecx, ecx
+    jz .d
+    test cl, 1
+    jz .s
+    fmul st1, st0
+  .s:
+    fmul st0, st0
+    shr ecx, 1
+    jmp .l
+  .d:
+    fstp st0
+    ret
+  _f_u64:
+    push rbx
+    sub rsp, 32
+    lea rbx, [rsp+32]
+    mov r8d, 10
+  .d:
+    xor edx, edx
+    div r8
+    add dl, 48
+    dec rbx
+    mov [rbx], dl
+    dec ecx
+    test rax, rax
+    jnz .d
+  .p:
+    test ecx, ecx
+    jle .c
+    dec rbx
+    mov byte [rbx], 48
+    dec ecx
+    jmp .p
+  .c:
+    lea rdx, [rsp+32]
+  .c2:
+    cmp rbx, rdx
+    jae .e
+    mov al, [rbx]
+    mov [rdi], al
+    inc rdi
+    inc rbx
+    jmp .c2
+  .e:
+    add rsp, 32
+    pop rbx
+    ret
+  _f_str:
+    push rbx
+    push rsi
+    push rdi
+    push r12
+    push r13
+    sub rsp, 32
+    mov rdi, rdx
+    mov rbx, rdx
+    mov r12, rcx
+    cmp r12, 17
+    jbe .dok
+    mov r12d, 17
+  .dok:
+    test rax, rax
+    jns .pos
+    mov byte [rdi], 45
+    inc rdi
+    btr rax, 63
+  .pos:
+    mov [rsp], rax
+    mov rcx, rax
+    shr rcx, 52
+    cmp ecx, 0x7FF
+    jne .fin
+    mov rcx, 0x000FFFFFFFFFFFFF
+    test rax, rcx
+    jnz .nan
+    mov dword [rdi], 0x00666E69
+    add rdi, 3
+    jmp .done
+  .nan:
+    mov dword [rdi], 0x006E616E
+    add rdi, 3
+    jmp .done
+  .fin:
+    fld qword [rsp]
+    test rax, rax
+    jz .fixed
+    mov rcx, 0x430C6BF526340000
+    cmp rax, rcx
+    jae .sci
+    mov rcx, 0x3EE4F8B588E368F1
+    cmp rax, rcx
+    jb .sci
+  .fixed:
+    movq xmm0, rax
+    cvttsd2si r13, xmm0
+    push r13
+    fild qword [rsp]
+    add rsp, 8
+    fsubp st1, st0
+    mov ecx, r12d
+    call _f_p10
+    fmulp st1, st0
+    fistp qword [rsp+8]
+    mov rax, 1
+    mov ecx, r12d
+    jecxz .pd
+  .pl:
+    lea rax, [rax+rax*4]
+    add rax, rax
+    dec ecx
+    jnz .pl
+  .pd:
+    mov rsi, rax
+    mov rax, [rsp+8]
+    cmp rax, rsi
+    jb .nc
+    sub rax, rsi
+    inc r13
+  .nc:
+    mov [rsp+8], rax
+    mov rax, r13
+    mov ecx, 1
+    call _f_u64
+    test r12d, r12d
+    jz .done
+    mov byte [rdi], 46
+    inc rdi
+    mov rax, [rsp+8]
+    mov ecx, r12d
+    call _f_u64
+    jmp .done
+  .sci:
+    fldlg2
+    fld st1
+    fyl2x
+    fstp qword [rsp+8]
+    movsd xmm0, [rsp+8]
+    cvttsd2si r13, xmm0
+    cvtsi2sd xmm1, r13
+    ucomisd xmm0, xmm1
+    jae .e1
+    dec r13
+  .e1:
+    mov rcx, r13
+    test r13, r13
+    jns .e2
+    neg rcx
+    call _f_p10
+    fmulp st1, st0
+    jmp .sc
+  .e2:
+    call _f_p10
+    fdivp st1, st0
+  .sc:
+    fld1
+    fcomip st1
+    jbe .c1
+    push 10
+    fild qword [rsp]
+    add rsp, 8
+    fmulp st1, st0
+    dec r13
+  .c1:
+    push 10
+    fild qword [rsp]
+    add rsp, 8
+    fcomip st1
+    ja .c2
+    push 10
+    fild qword [rsp]
+    add rsp, 8
+    fdivp st1, st0
+    inc r13
+  .c2:
+    mov ecx, r12d
+    call _f_p10
+    fmulp st1, st0
+    fistp qword [rsp+8]
+    mov rax, 1
+    mov ecx, r12d
+    jecxz .qd
+  .ql:
+    lea rax, [rax+rax*4]
+    add rax, rax
+    dec ecx
+    jnz .ql
+  .qd:
+    mov rsi, rax
+    lea rcx, [rax+rax*4]
+    add rcx, rcx
+    mov rax, [rsp+8]
+    cmp rax, rcx
+    jb .q2
+    mov rax, rsi
+    inc r13
+  .q2:
+    xor edx, edx
+    div rsi
+    add al, 48
+    mov [rdi], al
+    inc rdi
+    test r12d, r12d
+    jz .ex
+    mov byte [rdi], 46
+    inc rdi
+    mov rax, rdx
+    mov ecx, r12d
+    call _f_u64
+  .ex:
+    mov byte [rdi], 101
+    inc rdi
+    mov rax, r13
+    mov byte [rdi], 43
+    test rax, rax
+    jns .x1
+    mov byte [rdi], 45
+    neg rax
+  .x1:
+    inc rdi
+    mov ecx, 2
+    call _f_u64
+  .done:
+    mov byte [rdi], 0
+    mov rax, rbx
+    mov rdx, rdi
+    add rsp, 32
+    pop r13
+    pop r12
+    pop rdi
+    pop rsi
+    pop rbx
+    ret
+  _f_parse:
+    push rbx
+    push rsi
+    mov rsi, rax
+    xor ebx, ebx
+    xor r10d, r10d
+    xor r9d, r9d
+    xor r11d, r11d
+  .ws:
+    mov al, [rsi]
+    cmp al, 32
+    je .w1
+    cmp al, 9
+    jne .sg
+  .w1:
+    inc rsi
+    jmp .ws
+  .sg:
+    cmp al, 45
+    jne .s2
+    mov r9d, 1
+    inc rsi
+    jmp .dig
+  .s2:
+    cmp al, 43
+    jne .dig
+    inc rsi
+  .dig:
+    movzx eax, byte [rsi]
+    sub eax, 48
+    cmp eax, 9
+    ja .dot
+    inc rsi
+    cmp r11d, 18
+    jae .drop
+    imul rbx, rbx, 10
+    add rbx, rax
+    test rbx, rbx
+    jz .dig
+    inc r11d
+    jmp .dig
+  .drop:
+    inc r10d
+    jmp .dig
+  .dot:
+    cmp byte [rsi], 46
+    jne .exp
+    inc rsi
+  .fr:
+    movzx eax, byte [rsi]
+    sub eax, 48
+    cmp eax, 9
+    ja .exp
+    inc rsi
+    cmp r11d, 18
+    jae .fr
+    imul rbx, rbx, 10
+    add rbx, rax
+    dec r10d
+    test rbx, rbx
+    jz .fr
+    inc r11d
+    jmp .fr
+  .exp:
+    mov al, [rsi]
+    or al, 0x20
+    cmp al, 101
+    jne .calc
+    inc rsi
+    xor r8d, r8d
+    cmp byte [rsi], 45
+    jne .e3
+    mov r8d, 1
+    inc rsi
+    jmp .e4
+  .e3:
+    cmp byte [rsi], 43
+    jne .e4
+    inc rsi
+  .e4:
+    xor ecx, ecx
+  .e5:
+    movzx eax, byte [rsi]
+    sub eax, 48
+    cmp eax, 9
+    ja .e6
+    inc rsi
+    cmp ecx, 100000
+    jae .e5
+    imul ecx, ecx, 10
+    add ecx, eax
+    jmp .e5
+  .e6:
+    test r8d, r8d
+    jz .e7
+    neg ecx
+  .e7:
+    add r10d, ecx
+  .calc:
+    push rbx
+    fild qword [rsp]
+    add rsp, 8
+    mov ecx, r10d
+    test ecx, ecx
+    jz .sgn
+    js .ng
+    cmp ecx, 6000
+    jbe .pp
+    mov ecx, 6000
+  .pp:
+    call _f_p10
+    fmulp st1, st0
+    jmp .sgn
+  .ng:
+    neg ecx
+    cmp ecx, 6000
+    jbe .pn
+    mov ecx, 6000
+  .pn:
+    call _f_p10
+    fdivp st1, st0
+  .sgn:
+    sub rsp, 8
+    fstp qword [rsp]
+    pop rax
+    test r9d, r9d
+    jz .rt
+    btc rax, 63
+  .rt:
+    pop rsi
+    pop rbx
+    ret
+  _f_helpers_skip:
+  end if
+  call _f_str
+cmd f_print 2 os
+  if ~ definite _f_helpers
+    jmp _f_helpers_skip
+  _f_helpers:
+  _f_p10:
+    fld1
+    push 10
+    fild qword [rsp]
+    add rsp, 8
+  .l:
+    test ecx, ecx
+    jz .d
+    test cl, 1
+    jz .s
+    fmul st1, st0
+  .s:
+    fmul st0, st0
+    shr ecx, 1
+    jmp .l
+  .d:
+    fstp st0
+    ret
+  _f_u64:
+    push rbx
+    sub rsp, 32
+    lea rbx, [rsp+32]
+    mov r8d, 10
+  .d:
+    xor edx, edx
+    div r8
+    add dl, 48
+    dec rbx
+    mov [rbx], dl
+    dec ecx
+    test rax, rax
+    jnz .d
+  .p:
+    test ecx, ecx
+    jle .c
+    dec rbx
+    mov byte [rbx], 48
+    dec ecx
+    jmp .p
+  .c:
+    lea rdx, [rsp+32]
+  .c2:
+    cmp rbx, rdx
+    jae .e
+    mov al, [rbx]
+    mov [rdi], al
+    inc rdi
+    inc rbx
+    jmp .c2
+  .e:
+    add rsp, 32
+    pop rbx
+    ret
+  _f_str:
+    push rbx
+    push rsi
+    push rdi
+    push r12
+    push r13
+    sub rsp, 32
+    mov rdi, rdx
+    mov rbx, rdx
+    mov r12, rcx
+    cmp r12, 17
+    jbe .dok
+    mov r12d, 17
+  .dok:
+    test rax, rax
+    jns .pos
+    mov byte [rdi], 45
+    inc rdi
+    btr rax, 63
+  .pos:
+    mov [rsp], rax
+    mov rcx, rax
+    shr rcx, 52
+    cmp ecx, 0x7FF
+    jne .fin
+    mov rcx, 0x000FFFFFFFFFFFFF
+    test rax, rcx
+    jnz .nan
+    mov dword [rdi], 0x00666E69
+    add rdi, 3
+    jmp .done
+  .nan:
+    mov dword [rdi], 0x006E616E
+    add rdi, 3
+    jmp .done
+  .fin:
+    fld qword [rsp]
+    test rax, rax
+    jz .fixed
+    mov rcx, 0x430C6BF526340000
+    cmp rax, rcx
+    jae .sci
+    mov rcx, 0x3EE4F8B588E368F1
+    cmp rax, rcx
+    jb .sci
+  .fixed:
+    movq xmm0, rax
+    cvttsd2si r13, xmm0
+    push r13
+    fild qword [rsp]
+    add rsp, 8
+    fsubp st1, st0
+    mov ecx, r12d
+    call _f_p10
+    fmulp st1, st0
+    fistp qword [rsp+8]
+    mov rax, 1
+    mov ecx, r12d
+    jecxz .pd
+  .pl:
+    lea rax, [rax+rax*4]
+    add rax, rax
+    dec ecx
+    jnz .pl
+  .pd:
+    mov rsi, rax
+    mov rax, [rsp+8]
+    cmp rax, rsi
+    jb .nc
+    sub rax, rsi
+    inc r13
+  .nc:
+    mov [rsp+8], rax
+    mov rax, r13
+    mov ecx, 1
+    call _f_u64
+    test r12d, r12d
+    jz .done
+    mov byte [rdi], 46
+    inc rdi
+    mov rax, [rsp+8]
+    mov ecx, r12d
+    call _f_u64
+    jmp .done
+  .sci:
+    fldlg2
+    fld st1
+    fyl2x
+    fstp qword [rsp+8]
+    movsd xmm0, [rsp+8]
+    cvttsd2si r13, xmm0
+    cvtsi2sd xmm1, r13
+    ucomisd xmm0, xmm1
+    jae .e1
+    dec r13
+  .e1:
+    mov rcx, r13
+    test r13, r13
+    jns .e2
+    neg rcx
+    call _f_p10
+    fmulp st1, st0
+    jmp .sc
+  .e2:
+    call _f_p10
+    fdivp st1, st0
+  .sc:
+    fld1
+    fcomip st1
+    jbe .c1
+    push 10
+    fild qword [rsp]
+    add rsp, 8
+    fmulp st1, st0
+    dec r13
+  .c1:
+    push 10
+    fild qword [rsp]
+    add rsp, 8
+    fcomip st1
+    ja .c2
+    push 10
+    fild qword [rsp]
+    add rsp, 8
+    fdivp st1, st0
+    inc r13
+  .c2:
+    mov ecx, r12d
+    call _f_p10
+    fmulp st1, st0
+    fistp qword [rsp+8]
+    mov rax, 1
+    mov ecx, r12d
+    jecxz .qd
+  .ql:
+    lea rax, [rax+rax*4]
+    add rax, rax
+    dec ecx
+    jnz .ql
+  .qd:
+    mov rsi, rax
+    lea rcx, [rax+rax*4]
+    add rcx, rcx
+    mov rax, [rsp+8]
+    cmp rax, rcx
+    jb .q2
+    mov rax, rsi
+    inc r13
+  .q2:
+    xor edx, edx
+    div rsi
+    add al, 48
+    mov [rdi], al
+    inc rdi
+    test r12d, r12d
+    jz .ex
+    mov byte [rdi], 46
+    inc rdi
+    mov rax, rdx
+    mov ecx, r12d
+    call _f_u64
+  .ex:
+    mov byte [rdi], 101
+    inc rdi
+    mov rax, r13
+    mov byte [rdi], 43
+    test rax, rax
+    jns .x1
+    mov byte [rdi], 45
+    neg rax
+  .x1:
+    inc rdi
+    mov ecx, 2
+    call _f_u64
+  .done:
+    mov byte [rdi], 0
+    mov rax, rbx
+    mov rdx, rdi
+    add rsp, 32
+    pop r13
+    pop r12
+    pop rdi
+    pop rsi
+    pop rbx
+    ret
+  _f_parse:
+    push rbx
+    push rsi
+    mov rsi, rax
+    xor ebx, ebx
+    xor r10d, r10d
+    xor r9d, r9d
+    xor r11d, r11d
+  .ws:
+    mov al, [rsi]
+    cmp al, 32
+    je .w1
+    cmp al, 9
+    jne .sg
+  .w1:
+    inc rsi
+    jmp .ws
+  .sg:
+    cmp al, 45
+    jne .s2
+    mov r9d, 1
+    inc rsi
+    jmp .dig
+  .s2:
+    cmp al, 43
+    jne .dig
+    inc rsi
+  .dig:
+    movzx eax, byte [rsi]
+    sub eax, 48
+    cmp eax, 9
+    ja .dot
+    inc rsi
+    cmp r11d, 18
+    jae .drop
+    imul rbx, rbx, 10
+    add rbx, rax
+    test rbx, rbx
+    jz .dig
+    inc r11d
+    jmp .dig
+  .drop:
+    inc r10d
+    jmp .dig
+  .dot:
+    cmp byte [rsi], 46
+    jne .exp
+    inc rsi
+  .fr:
+    movzx eax, byte [rsi]
+    sub eax, 48
+    cmp eax, 9
+    ja .exp
+    inc rsi
+    cmp r11d, 18
+    jae .fr
+    imul rbx, rbx, 10
+    add rbx, rax
+    dec r10d
+    test rbx, rbx
+    jz .fr
+    inc r11d
+    jmp .fr
+  .exp:
+    mov al, [rsi]
+    or al, 0x20
+    cmp al, 101
+    jne .calc
+    inc rsi
+    xor r8d, r8d
+    cmp byte [rsi], 45
+    jne .e3
+    mov r8d, 1
+    inc rsi
+    jmp .e4
+  .e3:
+    cmp byte [rsi], 43
+    jne .e4
+    inc rsi
+  .e4:
+    xor ecx, ecx
+  .e5:
+    movzx eax, byte [rsi]
+    sub eax, 48
+    cmp eax, 9
+    ja .e6
+    inc rsi
+    cmp ecx, 100000
+    jae .e5
+    imul ecx, ecx, 10
+    add ecx, eax
+    jmp .e5
+  .e6:
+    test r8d, r8d
+    jz .e7
+    neg ecx
+  .e7:
+    add r10d, ecx
+  .calc:
+    push rbx
+    fild qword [rsp]
+    add rsp, 8
+    mov ecx, r10d
+    test ecx, ecx
+    jz .sgn
+    js .ng
+    cmp ecx, 6000
+    jbe .pp
+    mov ecx, 6000
+  .pp:
+    call _f_p10
+    fmulp st1, st0
+    jmp .sgn
+  .ng:
+    neg ecx
+    cmp ecx, 6000
+    jbe .pn
+    mov ecx, 6000
+  .pn:
+    call _f_p10
+    fdivp st1, st0
+  .sgn:
+    sub rsp, 8
+    fstp qword [rsp]
+    pop rax
+    test r9d, r9d
+    jz .rt
+    btc rax, 63
+  .rt:
+    pop rsi
+    pop rbx
+    ret
+  _f_helpers_skip:
+  end if
+  sub rsp, 120
+  mov rdx, rsp
+  call _f_str
+  mov byte [rdx], 10
+  inc rdx
+  sub rdx, rax
+  mov rsi, rax
+  call _aeloxis_write
+  add rsp, 120
+  xor eax, eax
+cmd f_sin 1 none
+  if ~ definite _f_trig_h
+    jmp _f_trig_skip
+    align 16
+  _f_c_p1:
+  dq 0xC90FDAA221000000
+  dw 0x3FFF
+  _f_c_p2:
+  dq 0xD18469898C000000
+  dw 0x3FD6
+  _f_c_p3:
+  dq 0xC51701B839A25204
+  dw 0x3FAE
+  _f_c_2opi:
+  dq 0xA2F9836E4E441529
+  dw 0x3FFE
+  _f_c_lim:
+  dq 0xC90FDAA22168C234
+  dw 0x4017
+  _f_trig:
+    fld st0
+    fabs
+    fld tbyte [_f_c_lim]
+    fcomip st1
+    fstp st0
+    jb .nored
+    fld tbyte [_f_c_2opi]
+    fmul st0, st1
+    frndint
+    sub rsp, 8
+    fist dword [rsp]
+    mov eax, [rsp]
+    add rsp, 8
+    fld st0
+    fld tbyte [_f_c_p1]
+    fmulp st1, st0
+    fsubp st2, st0
+    fld st0
+    fld tbyte [_f_c_p2]
+    fmulp st1, st0
+    fsubp st2, st0
+    fld tbyte [_f_c_p3]
+    fmulp st1, st0
+    fsubp st1, st0
+    fsincos
+    and eax, 3
+    ret
+  .nored:
+    fsincos
+    xor eax, eax
+    ret
+  _f_sinx:
+    call _f_trig
+    test al, 1
+    jz .s
+    fstp st1
+    jmp .n
+  .s:
+    fstp st0
+  .n:
+    test al, 2
+    jz .e
+    fchs
+  .e:
+    ret
+  _f_cosx:
+    call _f_trig
+    test al, 1
+    jz .c
+    fstp st0
+    jmp .n
+  .c:
+    fstp st1
+  .n:
+    lea ecx, [rax+1]
+    test cl, 2
+    jz .e
+    fchs
+  .e:
+    ret
+  _f_tanx:
+    call _f_trig
+    test al, 1
+    jnz .o
+    fdivp st1, st0
+    ret
+  .o:
+    fxch
+    fdivp st1, st0
+    fchs
+    ret
+  _f_trig_h:
+  _f_trig_skip:
+  end if
+  sub rsp, 48
+  mov [rsp+0], rax
+  fld qword [rsp+0]
+  call _f_sinx
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd f_cos 1 none
+  if ~ definite _f_trig_h
+    jmp _f_trig_skip
+    align 16
+  _f_c_p1:
+  dq 0xC90FDAA221000000
+  dw 0x3FFF
+  _f_c_p2:
+  dq 0xD18469898C000000
+  dw 0x3FD6
+  _f_c_p3:
+  dq 0xC51701B839A25204
+  dw 0x3FAE
+  _f_c_2opi:
+  dq 0xA2F9836E4E441529
+  dw 0x3FFE
+  _f_c_lim:
+  dq 0xC90FDAA22168C234
+  dw 0x4017
+  _f_trig:
+    fld st0
+    fabs
+    fld tbyte [_f_c_lim]
+    fcomip st1
+    fstp st0
+    jb .nored
+    fld tbyte [_f_c_2opi]
+    fmul st0, st1
+    frndint
+    sub rsp, 8
+    fist dword [rsp]
+    mov eax, [rsp]
+    add rsp, 8
+    fld st0
+    fld tbyte [_f_c_p1]
+    fmulp st1, st0
+    fsubp st2, st0
+    fld st0
+    fld tbyte [_f_c_p2]
+    fmulp st1, st0
+    fsubp st2, st0
+    fld tbyte [_f_c_p3]
+    fmulp st1, st0
+    fsubp st1, st0
+    fsincos
+    and eax, 3
+    ret
+  .nored:
+    fsincos
+    xor eax, eax
+    ret
+  _f_sinx:
+    call _f_trig
+    test al, 1
+    jz .s
+    fstp st1
+    jmp .n
+  .s:
+    fstp st0
+  .n:
+    test al, 2
+    jz .e
+    fchs
+  .e:
+    ret
+  _f_cosx:
+    call _f_trig
+    test al, 1
+    jz .c
+    fstp st0
+    jmp .n
+  .c:
+    fstp st1
+  .n:
+    lea ecx, [rax+1]
+    test cl, 2
+    jz .e
+    fchs
+  .e:
+    ret
+  _f_tanx:
+    call _f_trig
+    test al, 1
+    jnz .o
+    fdivp st1, st0
+    ret
+  .o:
+    fxch
+    fdivp st1, st0
+    fchs
+    ret
+  _f_trig_h:
+  _f_trig_skip:
+  end if
+  sub rsp, 48
+  mov [rsp+0], rax
+  fld qword [rsp+0]
+  call _f_cosx
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd f_tan 1 none
+  if ~ definite _f_trig_h
+    jmp _f_trig_skip
+    align 16
+  _f_c_p1:
+  dq 0xC90FDAA221000000
+  dw 0x3FFF
+  _f_c_p2:
+  dq 0xD18469898C000000
+  dw 0x3FD6
+  _f_c_p3:
+  dq 0xC51701B839A25204
+  dw 0x3FAE
+  _f_c_2opi:
+  dq 0xA2F9836E4E441529
+  dw 0x3FFE
+  _f_c_lim:
+  dq 0xC90FDAA22168C234
+  dw 0x4017
+  _f_trig:
+    fld st0
+    fabs
+    fld tbyte [_f_c_lim]
+    fcomip st1
+    fstp st0
+    jb .nored
+    fld tbyte [_f_c_2opi]
+    fmul st0, st1
+    frndint
+    sub rsp, 8
+    fist dword [rsp]
+    mov eax, [rsp]
+    add rsp, 8
+    fld st0
+    fld tbyte [_f_c_p1]
+    fmulp st1, st0
+    fsubp st2, st0
+    fld st0
+    fld tbyte [_f_c_p2]
+    fmulp st1, st0
+    fsubp st2, st0
+    fld tbyte [_f_c_p3]
+    fmulp st1, st0
+    fsubp st1, st0
+    fsincos
+    and eax, 3
+    ret
+  .nored:
+    fsincos
+    xor eax, eax
+    ret
+  _f_sinx:
+    call _f_trig
+    test al, 1
+    jz .s
+    fstp st1
+    jmp .n
+  .s:
+    fstp st0
+  .n:
+    test al, 2
+    jz .e
+    fchs
+  .e:
+    ret
+  _f_cosx:
+    call _f_trig
+    test al, 1
+    jz .c
+    fstp st0
+    jmp .n
+  .c:
+    fstp st1
+  .n:
+    lea ecx, [rax+1]
+    test cl, 2
+    jz .e
+    fchs
+  .e:
+    ret
+  _f_tanx:
+    call _f_trig
+    test al, 1
+    jnz .o
+    fdivp st1, st0
+    ret
+  .o:
+    fxch
+    fdivp st1, st0
+    fchs
+    ret
+  _f_trig_h:
+  _f_trig_skip:
+  end if
+  sub rsp, 48
+  mov [rsp+0], rax
+  fld qword [rsp+0]
+  call _f_tanx
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd f_asin 1 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  fld qword [rsp+0]
+  mov r9, 0x3FF0000000000000
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fld qword [rsp+0]
+  fld qword [rsp+0]
+  fmulp st1, st0
+  fsubp st1, st0
+  fsqrt
+  fpatan
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd f_acos 1 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov r9, 0x3FF0000000000000
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fld qword [rsp+0]
+  fld qword [rsp+0]
+  fmulp st1, st0
+  fsubp st1, st0
+  fsqrt
+  fld qword [rsp+0]
+  fpatan
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd f_atan 1 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  fld qword [rsp+0]
+  fld1
+  fpatan
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd f_atan2 2 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov [rsp+8], rcx
+  fld qword [rsp+0]
+  fld qword [rsp+8]
+  fpatan
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd f_exp 1 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  fld qword [rsp+0]
+  fldl2e
+  fmulp st1, st0
+  fld st0
+  frndint
+  fsub st1, st0
+  fxch
+  f2xm1
+  fld1
+  faddp
+  fscale
+  fstp st1
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd f_exp2 1 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  fld qword [rsp+0]
+  fld st0
+  frndint
+  fsub st1, st0
+  fxch
+  f2xm1
+  fld1
+  faddp
+  fscale
+  fstp st1
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd f_ln 1 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  fld qword [rsp+0]
+  fldln2
+  fxch
+  fyl2x
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd f_log2 1 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  fld qword [rsp+0]
+  fld1
+  fxch
+  fyl2x
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd f_log10 1 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  fld qword [rsp+0]
+  fldlg2
+  fxch
+  fyl2x
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd f_pow 2 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov [rsp+8], rcx
+  fld qword [rsp+8]
+  fld qword [rsp+0]
+  fyl2x
+  fld st0
+  frndint
+  fsub st1, st0
+  fxch
+  f2xm1
+  fld1
+  faddp
+  fscale
+  fstp st1
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd f_hypot 2 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov [rsp+8], rcx
+  fld qword [rsp+0]
+  fld qword [rsp+0]
+  fmulp st1, st0
+  fld qword [rsp+8]
+  fld qword [rsp+8]
+  fmulp st1, st0
+  faddp st1, st0
+  fsqrt
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd f_mod 2 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov [rsp+8], rcx
+  fld qword [rsp+8]
+  fld qword [rsp+0]
+  @@:
+  fprem
+  fnstsw ax
+  test ax, 0x400
+  jnz @b
+  fstp st1
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd f_sinh 1 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  fld qword [rsp+0]
+  fldl2e
+  fmulp st1, st0
+  fld st0
+  frndint
+  fsub st1, st0
+  fxch
+  f2xm1
+  fld1
+  faddp
+  fscale
+  fstp st1
+  fld qword [rsp+0]
+  fchs
+  fldl2e
+  fmulp st1, st0
+  fld st0
+  frndint
+  fsub st1, st0
+  fxch
+  f2xm1
+  fld1
+  faddp
+  fscale
+  fstp st1
+  fsubp st1, st0
+  mov r9, 0x3FE0000000000000
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fmulp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd f_cosh 1 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  fld qword [rsp+0]
+  fldl2e
+  fmulp st1, st0
+  fld st0
+  frndint
+  fsub st1, st0
+  fxch
+  f2xm1
+  fld1
+  faddp
+  fscale
+  fstp st1
+  fld qword [rsp+0]
+  fchs
+  fldl2e
+  fmulp st1, st0
+  fld st0
+  frndint
+  fsub st1, st0
+  fxch
+  f2xm1
+  fld1
+  faddp
+  fscale
+  fstp st1
+  faddp st1, st0
+  mov r9, 0x3FE0000000000000
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fmulp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd f_tanh 1 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  fld qword [rsp+0]
+  mov r9, 0x4000000000000000
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fmulp st1, st0
+  fldl2e
+  fmulp st1, st0
+  fld st0
+  frndint
+  fsub st1, st0
+  fxch
+  f2xm1
+  fld1
+  faddp
+  fscale
+  fstp st1
+  mov r9, 0x3FF0000000000000
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fsubp st1, st0
+  fld qword [rsp+0]
+  mov r9, 0x4000000000000000
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fmulp st1, st0
+  fldl2e
+  fmulp st1, st0
+  fld st0
+  frndint
+  fsub st1, st0
+  fxch
+  f2xm1
+  fld1
+  faddp
+  fscale
+  fstp st1
+  mov r9, 0x3FF0000000000000
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  faddp st1, st0
+  fdivp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd f_deg 1 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  fld qword [rsp+0]
+  mov r9, 0x404CA5DC1A63C1F8
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fmulp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd f_rad 1 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  fld qword [rsp+0]
+  mov r9, 0x3F91DF46A2529D39
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fmulp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd f_pi 0 none
+  mov rax, 0x400921FB54442D18
+cmd f_e 0 none
+  mov rax, 0x4005BF0A8B145769
+cmd f_inf 0 none
+  mov rax, 0x7FF0000000000000
+cmd f_nan 0 none
+  mov rax, 0x7FF8000000000000

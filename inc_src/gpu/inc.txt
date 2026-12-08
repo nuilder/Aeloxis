@@ -1,0 +1,138 @@
+name: gpu
+desc: PCI access and memory-mapped command rings: find a GPU (or any PCI device), map its registers, send it work by ring + doorbell
+hint: low-level GPU access. No driver, no shader compiler: you find the device on the PCI bus, enable it, write commands into a ring and ring the doorbell (the exact commands are defined by that GPU's manual). Ring 0 / bare metal only
+doc pci_cfg_read(bdf, off)             read a 32-bit PCI config register. bdf = bus*256 + device*8 + function
+doc pci_cfg_write(bdf, off, v)         write a 32-bit PCI config register
+doc pci_find(vendor, device)           first bdf with this vendor/device id, or -1 (NVIDIA 0x10DE, AMD 0x1002, Intel 0x8086)
+doc pci_bar(bdf, n)                    address of memory BAR n (0..5); 64-bit BARs are combined
+doc pci_enable(bdf)                    turn on memory access and bus mastering
+doc mmr32(addr)                        read a 32-bit memory-mapped register
+doc mmr64(addr)                        read a 64-bit memory-mapped register
+doc mmw32(addr, v)                     write a 32-bit register (then a memory fence)
+doc mmw64(addr, v)                     write a 64-bit register (then a memory fence)
+doc ring_push(ring, tail, n, v)        put the 64-bit value v in slot (tail mod n) of the ring at raw address ring, returns tail+1 (n = power of two)
+doc gpu_doorbell(bar, off, v)          write v to the 32-bit register bar+off (tells the GPU new work is ready)
+doc gpu_wait(bar, off, mask, v)        wait until (register & mask) == v ; 0 = reached, 1 = timed out
+cmd pci_cfg_read 2 cpu
+  shl eax, 8
+  and ecx, 0FCh
+  or eax, ecx
+  or eax, 80000000h
+  mov edx, 0CF8h
+  out dx, eax
+  mov dl, 0FCh
+  in eax, dx
+cmd pci_cfg_write 3 cpu
+  mov r8d, edx
+  shl eax, 8
+  and ecx, 0FCh
+  or eax, ecx
+  or eax, 80000000h
+  mov edx, 0CF8h
+  out dx, eax
+  mov dl, 0FCh
+  mov eax, r8d
+  out dx, eax
+  xor eax, eax
+cmd pci_find 2 cpu
+  shl ecx, 16
+  or ecx, eax
+  mov r8d, ecx
+  xor r9d, r9d
+  @@:
+  mov eax, r9d
+  shl eax, 8
+  or eax, 80000000h
+  mov edx, 0CF8h
+  out dx, eax
+  mov dl, 0FCh
+  in eax, dx
+  cmp eax, r8d
+  je @f
+  inc r9d
+  cmp r9d, 10000h
+  jb @b
+  mov r9d, -1
+  @@:
+  movsxd rax, r9d
+cmd pci_bar 2 cpu
+  mov r9d, eax
+  lea r10d, [rcx*4+10h]
+  shl r9d, 8
+  mov eax, r9d
+  or eax, r10d
+  or eax, 80000000h
+  mov edx, 0CF8h
+  out dx, eax
+  mov dl, 0FCh
+  in eax, dx
+  mov r8d, eax
+  and r8d, 0FFFFFFF0h
+  and eax, 6
+  cmp eax, 4
+  jne @f
+  add r10d, 4
+  mov eax, r9d
+  or eax, r10d
+  or eax, 80000000h
+  mov dl, 0F8h
+  out dx, eax
+  mov dl, 0FCh
+  in eax, dx
+  shl rax, 32
+  or r8, rax
+  @@:
+  mov rax, r8
+cmd pci_enable 1 cpu
+  shl eax, 8
+  or eax, 80000004h
+  mov r9d, eax
+  mov edx, 0CF8h
+  out dx, eax
+  mov dl, 0FCh
+  in eax, dx
+  or eax, 6
+  mov r10d, eax
+  mov eax, r9d
+  mov dl, 0F8h
+  out dx, eax
+  mov dl, 0FCh
+  mov eax, r10d
+  out dx, eax
+  xor eax, eax
+cmd mmr32 1 cpu
+  mov eax, [rax]
+cmd mmr64 1 cpu
+  mov rax, [rax]
+cmd mmw32 2 cpu
+  mov [rax], ecx
+  mfence
+  xor eax, eax
+cmd mmw64 2 cpu
+  mov [rax], rcx
+  mfence
+  xor eax, eax
+cmd ring_push 4 cpu
+  lea r10, [rdx-1]
+  and r10, rcx
+  mov [rax+r10*8], r8
+  lea rax, [rcx+1]
+  mfence
+cmd gpu_doorbell 3 cpu
+  mov [rax+rcx], edx
+  mfence
+  xor eax, eax
+cmd gpu_wait 4 cpu
+  lea r9, [rax+rcx]
+  mov ecx, 100000000
+  @@:
+  mov eax, [r9]
+  and eax, edx
+  cmp eax, r8d
+  je @f
+  dec ecx
+  jnz @b
+  @@:
+  xor eax, r8d
+  setnz al
+  movzx eax, al

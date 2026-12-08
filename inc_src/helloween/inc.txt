@@ -1,0 +1,33 @@
+name: helloween
+desc: Halloween words: ghosts, witches and vampires (the same program, only the command names look different)
+hint: a word theme: the words below mean the normal commands, so  hardware:boss:vampire:suck.all  is  hardware:cpu:core:do.all . Words of a theme cannot be used as variable names. Themes can be mixed.
+doc coffin         same as  pub
+doc ghost          same as  scr
+doc tombstone      same as  con
+doc trick          same as  if
+doc orelse         same as  elif
+doc treat          same as  else
+doc haunt          same as  while
+doc carve          same as  for
+doc spell          same as  function
+doc vanish         same as  return
+doc scream         same as  print
+doc flee           same as  break
+doc boss           same as  cpu
+doc vampire        same as  core
+doc suck.all       same as  do.all
+alias coffin pub
+alias ghost scr
+alias tombstone con
+alias trick if
+alias orelse elif
+alias treat else
+alias haunt while
+alias carve for
+alias spell function
+alias vanish return
+alias scream print
+alias flee break
+alias boss cpu
+alias vampire core
+alias suck.all do.all

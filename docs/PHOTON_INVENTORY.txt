@@ -1,0 +1,80 @@
+Photon step 1 - what the assembler must encode (measured from src/)
+
+IR layer (what aeloxisc emits for user programs): 76 ir_* ops
+  x86 backend (ir_x86.inc) uses only ~45 distinct mnemonics:
+    mov cmp test jmp push pop movzx setcc(e ne l le g ge) xor sub add neg lea inc dec
+    imul idiv div and or call ret int hlt cdq
+    jcc: jz jnz je jne jl jle jg jge jb jns jo      + invoke/library (Windows imports)
+  a64 backend (ir_a64.inc) is already a table of ~40 encoders over one word:
+    movz movk movr movsp add addi sub subi subi12 cmp cmpi cmni cset b bl bcond cbz cbnz
+    adr ldr str strbpre push pop ret svc wfi neg mul sdiv udiv msub orr eor and
+    -> fixed 32-bit words: trivial for Photon (one template + field shifts each)
+
+Core / runtime / boot / host (hand-written asm, ~6000 lines): extra mnemonics
+    shl shr bt rep repe cld cqo jae ja jbe jc jnc js jcxz
+    system: cli sti lgdt wrmsr rdmsr in out ; modes: use16 use32 use64
+    data: db dw dd dq, org, align, file (binary include), section/segment, format PE/ELF
+  most used: mov 1189, db 927, call 543, cmp 466, jmp 280, pop 248, push 234, test 223
+
+Conclusions for Photon v1
+  - ~70 mnemonics cover everything that is emitted today (x86) + 40 for ARM64.
+  - Big work item is not the instructions but: label/jump relaxation, data directives
+    (db/dw/dd/dq/file), PE import tables + resources, ELF headers, boot-sector modes.
+  - Order: x86-64 integer subset first (covers the IR and the runtime), then use16/use32 + system ops.
+
+Step 2 (done): arena size is one symbol, AEL_ARENA = ARENA_MB * 1 MiB (default 64 on an OS = reserved address space, untouched pages cost nothing; 1 for boot images).
+  Build a bigger arena:  fasmg -i TARGET=2 -i ARCH=0 -i ARENA_MB=16 prog.asm prog
+  Every bound check, memleft(), the boot-image clear and the reserved space follow it. Tested: alloc(5000000) works at 8 MiB.
+  Still fixed at build time (no growth while running); a real growable heap needs OS calls (mmap / VirtualAlloc) - next.
+
+Step 3 (started): photon/photon.axis = the x86-64 instruction ENCODER, written in Aeloxis.
+  Input: 64-byte records (op, a, b, imm, idx, scale, disp, size).  Covers: add or adc sbb and sub xor cmp test mov (reg/imm/[mem] forms,
+  64 and 32 bit), lea, imul, push/pop, neg not inc dec idiv div mul, call/jmp reg, setcc, movzx, mov r64,imm64, shifts (imm / cl), cmovcc,
+  ret cqo cdq hlt int3 syscall leave nop cld int, call/jmp/jcc rel8/rel32; full [base+index*scale+disp] addressing.
+  test/photon_test.py: random instructions -> fasm text AND records; the bytes must be identical. ~18000 instructions identical so far.
+  Learned from fasm: short accumulator forms (add rax,imm32 = 48 05), imm8 forms, mov r32,imm = B8+r, mov r64,imm = C7 if it fits signed 32
+  else imm64, [rbp+x*1] is encoded as [x+rbp*1], push imm8 = 6A.
+  Language note found on the way: a and b < c  is evaluated left to right - always write (a >= 1) and (a < 9).
+  Next: labels + jump sizing, db/dw/dd/dq, then the text front-end and 16/32-bit modes.
+
+Step 3b (done): labels, jump sizing, data.  Records: 500 label, 501 jmp label, 502 jcc label, 503 call label, 600-603 db/dw/dd/dq,
+  700 align, 701 fill.  Sizing works like fasm (every pass decides short/long again from the previous pass' label addresses, until nothing
+  moves); if it does not settle in 40 passes it falls back to grow-only, which always ends.
+  test/photon_test.py (no arguments) = 9000 random instructions + 40 random label programs: all byte-identical to fasm.
+  With align in the mix 1-3 programs in 100 differ from fasm (align makes the short/long choice ambiguous; both outputs are valid).
+  Language notes found: no operator precedence also bites  buf + i * 64  (= (buf + i) * 64): write  buf + (i * 64).
+
+Loop speed (v0.62): IR peephole pass  src/codegen/ir_peep.asm  (+ fused ops in src/ir/ir.inc, fallbacks for x86-32 / ARM64 in src/ir/ir_fuse.inc)
+  ir_constb K ; ir_add -> ir_addk K (add rax, K)      ir_rld N ; ir_jfk -> ir_rjfk (cmp reg, K ; jcc)      ir_rld N ; ir_addk K ; ir_rst N -> ir_radd (add reg, K)
+  ir_rldb N ; ir_add -> ir_raddn N (add rax, reg)     ir_rld N ; ir_mulk -> ir_rmulk (imul rax, reg, K)    x - (complex) -> ir_subr, no push/pop
+  Measured against gcc -O2 on this machine (best of 3):  loop 1e9: old 1.54 s, new 1.16 s, gcc 1.12 s | collatz to 3e6: old 1.14 s, new 0.96 s, gcc 0.78 s.
+  All tests pass (incl. xl_test: the -X path now runs the same peephole, 218 programs identical).  in:noopt turns the pass off.
+  Next candidates: loop inversion (test at the bottom), keep more variables in registers, x^2/x*x strength reduction, SSE for f64 loops.
+
+Step 4 (v0.65): Photon reads TEXT, handles 8/16-bit operands, big jobs.
+  photon/photon_core.axis   encoder + label/jump sizing.  NO OS: functions over memory blocks the caller owns.
+  photon/photon_text.axis   text -> records.   ph_text(src, n, recs, sym) -> record count / -1 (ERR, ERRLINE).  NO OS.
+  photon/photon_names.axis  GENERATED by tools/gen_photon_names.py (mnemonic / register / size-word lookup by packed key).
+  photon/photon.axis        driver only (file in / file out): photon_test.asm (text) or photon_test.rec -> photon_test.out.
+  Bug fixed: byte / word operands (mov byte [rdi], 0 ...) now encode: all ALU/test/mov forms, neg not inc dec idiv div mul, shifts,
+  movzx movsx movsxd (reg and [mem]).  Checked byte-for-byte against fasm, records AND text.
+  Text subset: labels, jmp/jcc/call label, jmp/call reg, ALU in all forms (byte word dword qword [base+idx*scale+disp]), lea, imul,
+  push pop, setcc cmovcc, shifts, ret cqo cdq hlt int3 syscall leave nop cld int, db (numbers + 'strings') dw dd dq, align, times n db v.
+  Not yet: SSE (movsd addsd ...), rep movs/stos, xchg bt, 16/32-bit modes, org/format/section/file, expressions (a+b), constants (equ).
+  Big jobs: every table is sized from the input (labels, records, output); only the arena is a limit - build with -i ARENA_MB=1024.
+  Measured: 411,826 lines (60,000 labels) -> 1.7 MB: fasm 6.4 s, Photon 0.35 s, identical bytes.
+
+Float speed notes (v0.66): cvtsi2sd had a false dependency on the old xmm value (+4x time) -> xorps first.  Measured vs gcc -O2:
+  sqrt/div loop 4M: 0.023 s;  ray-sphere 4M rays with a float function: 0.07 s (gcc 0.04);  float array sum 50M: 0.15 s (gcc 0.04).
+  Next: keep promoted float variables in xmm registers (the loop-carried s = s + x goes through a general register now),
+  constant folding of float literals, inlining of small functions, variables declared inside loops.
+
+Step 5 (v0.73, started): labels as DATA.  Photon text now accepts  [label]  [label+8]  [reg+label]  [reg+idx*8+label]  mov r, label  cmp r, label
+  push label  dd label  dq label  org n.   [label] with no register is RIP-relative (like fasm in use64); the other forms use a 32-bit field.
+  Records carry it without new fields:  op + 65536 = the immediate is a packed label,  op + 131072 = the displacement is one
+  (packed = ((label id + 1) * 2^32) + (addend + 2^31)).  The address is patched when the instruction is complete (the rel32 needs its end).
+  Labels are ORG + offset (org n sets it).  test/photon_labels_test.py: 30 random programs (forward references too) byte-identical to fasm.
+  Known difference: a label displacement/immediate is always 32 bits (fasm may pick imm8/disp8 for labels below 128, only seen with org 0).
+  Gap list for replacing fasmg completely (measured on aeloxisc -X output): if/else/end if, constants (equ, =) and expressions (a+b, a*b, $),
+  format / section / segment / entry (ELF + PE headers), include, err, repeat/load/irp, data imports (Windows), SSE and rep movs/stos, xchg, bt.
+  Plan: expressions + constants next, then ELF exe headers, then have aeloxisc pick the if/else itself by target and emit flat text for Photon.

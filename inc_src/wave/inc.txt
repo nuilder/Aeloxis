@@ -1,0 +1,1452 @@
+name: wave
+desc: physics formulas for light, heat and sound (SI units, doubles)
+hint: doubles in normal variables (see in:math); formulas for light (photon energy, Planck, refraction, lenses), heat (conduction, radiation, cooling, gas) and sound (speed, decibel, Doppler, strings, pipes). Needs in:math only to print results. x86-64 only
+doc ph_c()                            speed of light in vacuum, 299792458 m/s
+doc ph_h()                            Planck constant, J s
+doc ph_kb()                           Boltzmann constant, J/K
+doc ph_na()                           Avogadro number, 1/mol
+doc ph_r()                            gas constant, J/(mol K)
+doc ph_sigma()                        Stefan-Boltzmann constant, W/(m^2 K^4)
+doc ph_wien()                         Wien displacement constant, m K
+doc ph_e()                            elementary charge, C
+doc ph_g()                            gravitational constant, m^3/(kg s^2)
+doc ph_eps0()                         vacuum permittivity, F/m
+doc ph_mu0()                          vacuum permeability, N/A^2
+doc light_wl(f)                       wavelength in vacuum (m) of light with frequency f (Hz)
+doc light_freq(wl)                    frequency (Hz) of light with wavelength wl (m)
+doc photon_e(f)                       energy (J) of one photon of frequency f (Hz) : h f
+doc photon_e_wl(wl)                   energy (J) of one photon of wavelength wl (m) : h c / wl
+doc photon_wl(e)                      wavelength (m) of a photon with energy e (J)
+doc planck(wl, t)                     black body spectral radiance (W / (sr m^3)) at wavelength wl (m), temperature t (K)
+doc wien_peak(t)                      wavelength (m) where a black body at t (K) shines the most
+doc stefan(t)                         power per square metre (W/m^2) a black body at t (K) radiates : sigma t^4
+doc snell(n1, a1, n2)                 refraction: angle (rad) inside medium n2 for light arriving at angle a1 in n1 (nan = total reflection)
+doc crit_angle(n1, n2)                critical angle (rad) for total internal reflection going from n1 into smaller n2
+doc fresnel_r(n1, n2)                 share of light reflected at a surface n1 -> n2 straight on (0..1)
+doc brewster(n1, n2)                  Brewster angle (rad)
+doc lens_image(f, d)                  thin lens: distance of the image when the object is d away (same unit as f)
+doc lens_mag(f, d)                    thin lens: magnification (negative = upside down)
+doc inv_square(p, r)                  intensity at distance r from a point source of power p : p / (4 pi r^2)
+doc malus(i0, a)                      light through a polarizer turned by angle a (rad) : i0 cos^2(a)
+doc beer(i0, alpha, x)                light (or sound) left after distance x in a medium with absorption alpha : i0 e^(-alpha x)
+doc doppler_light(f, beta)            frequency seen when the source moves away at beta = v/c (negative = approaching), relativistic
+doc lorentz(beta)                     Lorentz factor 1 / sqrt(1 - beta^2), beta = v/c
+doc rayleigh(wl, d)                   smallest angle (rad) a lens/aperture of diameter d can separate at wavelength wl : 1.22 wl / d
+doc fringe(wl, l, d)                  double slit: distance between bright fringes on a screen l away, slits d apart : wl l / d
+doc slit_min(wl, a, m)                single slit of width a: angle (rad) of the m-th dark fringe
+doc refr_index(v)                     refractive index of a medium where light travels at v (m/s)
+doc heat_q(m, c, dt)                  heat (J) to change mass m (kg) with specific heat c (J/(kg K)) by dt (K)
+doc heat_cond(k, area, dt, l)         heat flow (W) through a wall: conductivity k, area, temperature difference dt, thickness l
+doc heat_rad(e, area, t, tenv)        net power (W) a body with emissivity e radiates to surroundings at tenv (K)
+doc cooling(t, tenv, k, time)         Newton cooling: temperature after time : tenv + (t - tenv) e^(-k time)
+doc expand(l0, alpha, dt)             length after heating by dt (K), linear expansion alpha : l0 (1 + alpha dt)
+doc gas_p(n, t, v)                    ideal gas pressure (Pa) : n R t / v   (n in mol, t in K, v in m^3)
+doc rms_speed(t, m)                   typical speed (m/s) of gas molecules of mass m (kg) at t (K) : sqrt(3 kB t / m)
+doc c_to_k(c)                         Celsius -> Kelvin
+doc k_to_c(k)                         Kelvin -> Celsius
+doc c_to_f(c)                         Celsius -> Fahrenheit
+doc f_to_c(f)                         Fahrenheit -> Celsius
+doc sound_c(tc)                       speed of sound in air (m/s) at tc degrees Celsius
+doc sound_gas(gamma, t, m)            speed of sound (m/s) in a gas: adiabatic index gamma, t (K), molar mass m (kg/mol)
+doc wave_wl(v, f)                     wavelength = speed / frequency
+doc wave_v(f, wl)                     speed = frequency * wavelength
+doc wave_k(wl)                        wave number 2 pi / wl
+doc wave_w(f)                         angular frequency 2 pi f
+doc wave_y(amp, k, x, ph)             travelling wave amp * sin(k x - ph) where ph = omega * time (+ start phase)
+doc wave_sum(a1, a2, dphi)            amplitude of two waves of the same frequency added, phase difference dphi (rad)
+doc beat(f1, f2)                      beat frequency |f1 - f2|
+doc spl(p)                            sound pressure level (dB SPL) of a pressure p (Pa), 0 dB = 20 micropascal
+doc spl_p(db)                         pressure (Pa) of a sound at db dB SPL
+doc db_i(i)                           level (dB) of an intensity i (W/m^2), 0 dB = 1e-12 W/m^2
+doc db_sum(a, b)                      level (dB) of two sounds added
+doc doppler_s(f, c, vo, vs)           sound pitch heard: f * (c + vo) / (c - vs); vo = listener speed toward the source, vs = source speed toward the listener
+doc note(n)                           frequency (Hz) of MIDI note n (a double; 69 = A4 = 440 Hz)
+doc string_f(l, t, mu)                first tone (Hz) of a string: length l, tension t (N), mass per length mu (kg/m)
+doc pipe_open(l, c, n)                n-th tone (Hz) of a pipe open at both ends
+doc pipe_closed(l, c, n)              n-th tone (Hz) of a pipe closed at one end (n = 1, 2, 3 ...)
+doc acoustic_r(z1, z2)                share of sound power reflected at a boundary between impedances z1 and z2
+cmd ph_c 0 none
+  mov rax, 0x41B1DE784A000000
+cmd ph_h 0 none
+  mov rax, 0x390B860BDE023111
+cmd ph_kb 0 none
+  mov rax, 0x3B30B0E6D55E647C
+cmd ph_na 0 none
+  mov rax, 0x44DFE185CA57C517
+cmd ph_r 0 none
+  mov rax, 0x4020A1013E8990BE
+cmd ph_sigma 0 none
+  mov rax, 0x3E6E714DA26D017D
+cmd ph_wien 0 none
+  mov rax, 0x3F67BD1178EBD13C
+cmd ph_e 0 none
+  mov rax, 0x3C07A4DA290C1653
+cmd ph_g 0 none
+  mov rax, 0x3DD2589EFFED8ACC
+cmd ph_eps0 0 none
+  mov rax, 0x3DA37876F1206634
+cmd ph_mu0 0 none
+  mov rax, 0x3EB515370FCB41E4
+cmd light_wl 1 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov r9, 0x41B1DE784A000000
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fld qword [rsp+0]
+  fdivp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd light_freq 1 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov r9, 0x41B1DE784A000000
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fld qword [rsp+0]
+  fdivp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd photon_e 1 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov r9, 0x390B860BDE023111
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fld qword [rsp+0]
+  fmulp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd photon_e_wl 1 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov r9, 0x3ACEBD1F6D2FAA7E
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fld qword [rsp+0]
+  fdivp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd photon_wl 1 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov r9, 0x3ACEBD1F6D2FAA7E
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fld qword [rsp+0]
+  fdivp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd planck 2 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov [rsp+8], rcx
+  mov r9, 0x3CA12A2C4851FF61
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fld qword [rsp+0]
+  fld qword [rsp+0]
+  fmulp st1, st0
+  fld qword [rsp+0]
+  fmulp st1, st0
+  fld qword [rsp+0]
+  fmulp st1, st0
+  fld qword [rsp+0]
+  fmulp st1, st0
+  fdivp st1, st0
+  mov r9, 0x3ACEBD1F6D2FAA7E
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fld qword [rsp+0]
+  mov r9, 0x3B30B0E6D55E647C
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fmulp st1, st0
+  fld qword [rsp+8]
+  fmulp st1, st0
+  fdivp st1, st0
+  fldl2e
+  fmulp st1, st0
+  fld st0
+  frndint
+  fsub st1, st0
+  fxch
+  f2xm1
+  fld1
+  faddp
+  fscale
+  fstp st1
+  mov r9, 0x3FF0000000000000
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fsubp st1, st0
+  fdivp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd wien_peak 1 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov r9, 0x3F67BD1178EBD13C
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fld qword [rsp+0]
+  fdivp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd stefan 1 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov r9, 0x3E6E714DA26D017D
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fld qword [rsp+0]
+  fld qword [rsp+0]
+  fmulp st1, st0
+  fld qword [rsp+0]
+  fmulp st1, st0
+  fld qword [rsp+0]
+  fmulp st1, st0
+  fmulp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd snell 3 none
+  if ~ definite _f_trig_h
+    jmp _f_trig_skip
+    align 16
+  _f_c_p1:
+  dq 0xC90FDAA221000000
+  dw 0x3FFF
+  _f_c_p2:
+  dq 0xD18469898C000000
+  dw 0x3FD6
+  _f_c_p3:
+  dq 0xC51701B839A25204
+  dw 0x3FAE
+  _f_c_2opi:
+  dq 0xA2F9836E4E441529
+  dw 0x3FFE
+  _f_c_lim:
+  dq 0xC90FDAA22168C234
+  dw 0x4017
+  _f_trig:
+    fld st0
+    fabs
+    fld tbyte [_f_c_lim]
+    fcomip st1
+    fstp st0
+    jb .nored
+    fld tbyte [_f_c_2opi]
+    fmul st0, st1
+    frndint
+    sub rsp, 8
+    fist dword [rsp]
+    mov eax, [rsp]
+    add rsp, 8
+    fld st0
+    fld tbyte [_f_c_p1]
+    fmulp st1, st0
+    fsubp st2, st0
+    fld st0
+    fld tbyte [_f_c_p2]
+    fmulp st1, st0
+    fsubp st2, st0
+    fld tbyte [_f_c_p3]
+    fmulp st1, st0
+    fsubp st1, st0
+    fsincos
+    and eax, 3
+    ret
+  .nored:
+    fsincos
+    xor eax, eax
+    ret
+  _f_sinx:
+    call _f_trig
+    test al, 1
+    jz .s
+    fstp st1
+    jmp .n
+  .s:
+    fstp st0
+  .n:
+    test al, 2
+    jz .e
+    fchs
+  .e:
+    ret
+  _f_cosx:
+    call _f_trig
+    test al, 1
+    jz .c
+    fstp st0
+    jmp .n
+  .c:
+    fstp st1
+  .n:
+    lea ecx, [rax+1]
+    test cl, 2
+    jz .e
+    fchs
+  .e:
+    ret
+  _f_tanx:
+    call _f_trig
+    test al, 1
+    jnz .o
+    fdivp st1, st0
+    ret
+  .o:
+    fxch
+    fdivp st1, st0
+    fchs
+    ret
+  _f_trig_h:
+  _f_trig_skip:
+  end if
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov [rsp+8], rcx
+  mov [rsp+16], rdx
+  fld qword [rsp+0]
+  fld qword [rsp+8]
+  call _f_sinx
+  fmulp st1, st0
+  fld qword [rsp+16]
+  fdivp st1, st0
+  mov r9, 0x3FF0000000000000
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fld qword [rsp+0]
+  fld qword [rsp+8]
+  call _f_sinx
+  fmulp st1, st0
+  fld qword [rsp+16]
+  fdivp st1, st0
+  fld qword [rsp+0]
+  fld qword [rsp+8]
+  call _f_sinx
+  fmulp st1, st0
+  fld qword [rsp+16]
+  fdivp st1, st0
+  fmulp st1, st0
+  fsubp st1, st0
+  fsqrt
+  fpatan
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd crit_angle 2 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov [rsp+8], rcx
+  fld qword [rsp+8]
+  fld qword [rsp+0]
+  fdivp st1, st0
+  mov r9, 0x3FF0000000000000
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fld qword [rsp+8]
+  fld qword [rsp+0]
+  fdivp st1, st0
+  fld qword [rsp+8]
+  fld qword [rsp+0]
+  fdivp st1, st0
+  fmulp st1, st0
+  fsubp st1, st0
+  fsqrt
+  fpatan
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd fresnel_r 2 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov [rsp+8], rcx
+  fld qword [rsp+0]
+  fld qword [rsp+8]
+  fsubp st1, st0
+  fld qword [rsp+0]
+  fld qword [rsp+8]
+  faddp st1, st0
+  fdivp st1, st0
+  fld qword [rsp+0]
+  fld qword [rsp+8]
+  fsubp st1, st0
+  fld qword [rsp+0]
+  fld qword [rsp+8]
+  faddp st1, st0
+  fdivp st1, st0
+  fmulp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd brewster 2 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov [rsp+8], rcx
+  fld qword [rsp+8]
+  fld qword [rsp+0]
+  fdivp st1, st0
+  fld1
+  fpatan
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd lens_image 2 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov [rsp+8], rcx
+  mov r9, 0x3FF0000000000000
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  mov r9, 0x3FF0000000000000
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fld qword [rsp+0]
+  fdivp st1, st0
+  mov r9, 0x3FF0000000000000
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fld qword [rsp+8]
+  fdivp st1, st0
+  fsubp st1, st0
+  fdivp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd lens_mag 2 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov [rsp+8], rcx
+  fld qword [rsp+0]
+  fchs
+  fld qword [rsp+8]
+  fld qword [rsp+0]
+  fsubp st1, st0
+  fdivp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd inv_square 2 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov [rsp+8], rcx
+  fld qword [rsp+0]
+  mov r9, 0x402921FB54442D18
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fld qword [rsp+8]
+  fmulp st1, st0
+  fld qword [rsp+8]
+  fmulp st1, st0
+  fdivp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd malus 2 none
+  if ~ definite _f_trig_h
+    jmp _f_trig_skip
+    align 16
+  _f_c_p1:
+  dq 0xC90FDAA221000000
+  dw 0x3FFF
+  _f_c_p2:
+  dq 0xD18469898C000000
+  dw 0x3FD6
+  _f_c_p3:
+  dq 0xC51701B839A25204
+  dw 0x3FAE
+  _f_c_2opi:
+  dq 0xA2F9836E4E441529
+  dw 0x3FFE
+  _f_c_lim:
+  dq 0xC90FDAA22168C234
+  dw 0x4017
+  _f_trig:
+    fld st0
+    fabs
+    fld tbyte [_f_c_lim]
+    fcomip st1
+    fstp st0
+    jb .nored
+    fld tbyte [_f_c_2opi]
+    fmul st0, st1
+    frndint
+    sub rsp, 8
+    fist dword [rsp]
+    mov eax, [rsp]
+    add rsp, 8
+    fld st0
+    fld tbyte [_f_c_p1]
+    fmulp st1, st0
+    fsubp st2, st0
+    fld st0
+    fld tbyte [_f_c_p2]
+    fmulp st1, st0
+    fsubp st2, st0
+    fld tbyte [_f_c_p3]
+    fmulp st1, st0
+    fsubp st1, st0
+    fsincos
+    and eax, 3
+    ret
+  .nored:
+    fsincos
+    xor eax, eax
+    ret
+  _f_sinx:
+    call _f_trig
+    test al, 1
+    jz .s
+    fstp st1
+    jmp .n
+  .s:
+    fstp st0
+  .n:
+    test al, 2
+    jz .e
+    fchs
+  .e:
+    ret
+  _f_cosx:
+    call _f_trig
+    test al, 1
+    jz .c
+    fstp st0
+    jmp .n
+  .c:
+    fstp st1
+  .n:
+    lea ecx, [rax+1]
+    test cl, 2
+    jz .e
+    fchs
+  .e:
+    ret
+  _f_tanx:
+    call _f_trig
+    test al, 1
+    jnz .o
+    fdivp st1, st0
+    ret
+  .o:
+    fxch
+    fdivp st1, st0
+    fchs
+    ret
+  _f_trig_h:
+  _f_trig_skip:
+  end if
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov [rsp+8], rcx
+  fld qword [rsp+0]
+  fld qword [rsp+8]
+  call _f_cosx
+  fld qword [rsp+8]
+  call _f_cosx
+  fmulp st1, st0
+  fmulp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd beer 3 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov [rsp+8], rcx
+  mov [rsp+16], rdx
+  fld qword [rsp+0]
+  fld qword [rsp+8]
+  fchs
+  fld qword [rsp+16]
+  fmulp st1, st0
+  fldl2e
+  fmulp st1, st0
+  fld st0
+  frndint
+  fsub st1, st0
+  fxch
+  f2xm1
+  fld1
+  faddp
+  fscale
+  fstp st1
+  fmulp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd doppler_light 2 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov [rsp+8], rcx
+  fld qword [rsp+0]
+  mov r9, 0x3FF0000000000000
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fld qword [rsp+8]
+  fsubp st1, st0
+  mov r9, 0x3FF0000000000000
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fld qword [rsp+8]
+  faddp st1, st0
+  fdivp st1, st0
+  fsqrt
+  fmulp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd lorentz 1 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov r9, 0x3FF0000000000000
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  mov r9, 0x3FF0000000000000
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fld qword [rsp+0]
+  fld qword [rsp+0]
+  fmulp st1, st0
+  fsubp st1, st0
+  fsqrt
+  fdivp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd rayleigh 2 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov [rsp+8], rcx
+  mov r9, 0x3FF3851EB851EB85
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fld qword [rsp+0]
+  fmulp st1, st0
+  fld qword [rsp+8]
+  fdivp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd fringe 3 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov [rsp+8], rcx
+  mov [rsp+16], rdx
+  fld qword [rsp+0]
+  fld qword [rsp+8]
+  fmulp st1, st0
+  fld qword [rsp+16]
+  fdivp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd slit_min 3 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov [rsp+8], rcx
+  mov [rsp+16], rdx
+  fld qword [rsp+16]
+  fld qword [rsp+0]
+  fmulp st1, st0
+  fld qword [rsp+8]
+  fdivp st1, st0
+  mov r9, 0x3FF0000000000000
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fld qword [rsp+16]
+  fld qword [rsp+0]
+  fmulp st1, st0
+  fld qword [rsp+8]
+  fdivp st1, st0
+  fld qword [rsp+16]
+  fld qword [rsp+0]
+  fmulp st1, st0
+  fld qword [rsp+8]
+  fdivp st1, st0
+  fmulp st1, st0
+  fsubp st1, st0
+  fsqrt
+  fpatan
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd refr_index 1 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov r9, 0x41B1DE784A000000
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fld qword [rsp+0]
+  fdivp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd heat_q 3 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov [rsp+8], rcx
+  mov [rsp+16], rdx
+  fld qword [rsp+0]
+  fld qword [rsp+8]
+  fmulp st1, st0
+  fld qword [rsp+16]
+  fmulp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd heat_cond 4 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov [rsp+8], rcx
+  mov [rsp+16], rdx
+  mov [rsp+24], r8
+  fld qword [rsp+0]
+  fld qword [rsp+8]
+  fmulp st1, st0
+  fld qword [rsp+16]
+  fmulp st1, st0
+  fld qword [rsp+24]
+  fdivp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd heat_rad 4 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov [rsp+8], rcx
+  mov [rsp+16], rdx
+  mov [rsp+24], r8
+  fld qword [rsp+0]
+  fld qword [rsp+8]
+  fmulp st1, st0
+  mov r9, 0x3E6E714DA26D017D
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fmulp st1, st0
+  fld qword [rsp+16]
+  fld qword [rsp+16]
+  fmulp st1, st0
+  fld qword [rsp+16]
+  fmulp st1, st0
+  fld qword [rsp+16]
+  fmulp st1, st0
+  fld qword [rsp+24]
+  fld qword [rsp+24]
+  fmulp st1, st0
+  fld qword [rsp+24]
+  fmulp st1, st0
+  fld qword [rsp+24]
+  fmulp st1, st0
+  fsubp st1, st0
+  fmulp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd cooling 4 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov [rsp+8], rcx
+  mov [rsp+16], rdx
+  mov [rsp+24], r8
+  fld qword [rsp+8]
+  fld qword [rsp+0]
+  fld qword [rsp+8]
+  fsubp st1, st0
+  fld qword [rsp+16]
+  fchs
+  fld qword [rsp+24]
+  fmulp st1, st0
+  fldl2e
+  fmulp st1, st0
+  fld st0
+  frndint
+  fsub st1, st0
+  fxch
+  f2xm1
+  fld1
+  faddp
+  fscale
+  fstp st1
+  fmulp st1, st0
+  faddp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd expand 3 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov [rsp+8], rcx
+  mov [rsp+16], rdx
+  fld qword [rsp+0]
+  mov r9, 0x3FF0000000000000
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fld qword [rsp+8]
+  fld qword [rsp+16]
+  fmulp st1, st0
+  faddp st1, st0
+  fmulp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd gas_p 3 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov [rsp+8], rcx
+  mov [rsp+16], rdx
+  fld qword [rsp+0]
+  mov r9, 0x4020A1013E8990BE
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fmulp st1, st0
+  fld qword [rsp+8]
+  fmulp st1, st0
+  fld qword [rsp+16]
+  fdivp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd rms_speed 2 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov [rsp+8], rcx
+  mov r9, 0x3B49095A400D96BA
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fld qword [rsp+0]
+  fmulp st1, st0
+  fld qword [rsp+8]
+  fdivp st1, st0
+  fsqrt
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd c_to_k 1 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  fld qword [rsp+0]
+  mov r9, 0x4071126666666666
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  faddp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd k_to_c 1 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  fld qword [rsp+0]
+  mov r9, 0x4071126666666666
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fsubp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd c_to_f 1 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  fld qword [rsp+0]
+  mov r9, 0x3FFCCCCCCCCCCCCD
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fmulp st1, st0
+  mov r9, 0x4040000000000000
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  faddp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd f_to_c 1 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  fld qword [rsp+0]
+  mov r9, 0x4040000000000000
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fsubp st1, st0
+  mov r9, 0x3FFCCCCCCCCCCCCD
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fdivp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd sound_c 1 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov r9, 0x4074B4CCCCCCCCCD
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  mov r9, 0x3FF0000000000000
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fld qword [rsp+0]
+  mov r9, 0x4071126666666666
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fdivp st1, st0
+  faddp st1, st0
+  fsqrt
+  fmulp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd sound_gas 3 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov [rsp+8], rcx
+  mov [rsp+16], rdx
+  fld qword [rsp+0]
+  mov r9, 0x4020A1013E8990BE
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fmulp st1, st0
+  fld qword [rsp+8]
+  fmulp st1, st0
+  fld qword [rsp+16]
+  fdivp st1, st0
+  fsqrt
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd wave_wl 2 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov [rsp+8], rcx
+  fld qword [rsp+0]
+  fld qword [rsp+8]
+  fdivp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd wave_v 2 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov [rsp+8], rcx
+  fld qword [rsp+0]
+  fld qword [rsp+8]
+  fmulp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd wave_k 1 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov r9, 0x401921FB54442D18
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fld qword [rsp+0]
+  fdivp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd wave_w 1 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov r9, 0x401921FB54442D18
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fld qword [rsp+0]
+  fmulp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd wave_y 4 none
+  if ~ definite _f_trig_h
+    jmp _f_trig_skip
+    align 16
+  _f_c_p1:
+  dq 0xC90FDAA221000000
+  dw 0x3FFF
+  _f_c_p2:
+  dq 0xD18469898C000000
+  dw 0x3FD6
+  _f_c_p3:
+  dq 0xC51701B839A25204
+  dw 0x3FAE
+  _f_c_2opi:
+  dq 0xA2F9836E4E441529
+  dw 0x3FFE
+  _f_c_lim:
+  dq 0xC90FDAA22168C234
+  dw 0x4017
+  _f_trig:
+    fld st0
+    fabs
+    fld tbyte [_f_c_lim]
+    fcomip st1
+    fstp st0
+    jb .nored
+    fld tbyte [_f_c_2opi]
+    fmul st0, st1
+    frndint
+    sub rsp, 8
+    fist dword [rsp]
+    mov eax, [rsp]
+    add rsp, 8
+    fld st0
+    fld tbyte [_f_c_p1]
+    fmulp st1, st0
+    fsubp st2, st0
+    fld st0
+    fld tbyte [_f_c_p2]
+    fmulp st1, st0
+    fsubp st2, st0
+    fld tbyte [_f_c_p3]
+    fmulp st1, st0
+    fsubp st1, st0
+    fsincos
+    and eax, 3
+    ret
+  .nored:
+    fsincos
+    xor eax, eax
+    ret
+  _f_sinx:
+    call _f_trig
+    test al, 1
+    jz .s
+    fstp st1
+    jmp .n
+  .s:
+    fstp st0
+  .n:
+    test al, 2
+    jz .e
+    fchs
+  .e:
+    ret
+  _f_cosx:
+    call _f_trig
+    test al, 1
+    jz .c
+    fstp st0
+    jmp .n
+  .c:
+    fstp st1
+  .n:
+    lea ecx, [rax+1]
+    test cl, 2
+    jz .e
+    fchs
+  .e:
+    ret
+  _f_tanx:
+    call _f_trig
+    test al, 1
+    jnz .o
+    fdivp st1, st0
+    ret
+  .o:
+    fxch
+    fdivp st1, st0
+    fchs
+    ret
+  _f_trig_h:
+  _f_trig_skip:
+  end if
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov [rsp+8], rcx
+  mov [rsp+16], rdx
+  mov [rsp+24], r8
+  fld qword [rsp+0]
+  fld qword [rsp+8]
+  fld qword [rsp+16]
+  fmulp st1, st0
+  fld qword [rsp+24]
+  fsubp st1, st0
+  call _f_sinx
+  fmulp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd wave_sum 3 none
+  if ~ definite _f_trig_h
+    jmp _f_trig_skip
+    align 16
+  _f_c_p1:
+  dq 0xC90FDAA221000000
+  dw 0x3FFF
+  _f_c_p2:
+  dq 0xD18469898C000000
+  dw 0x3FD6
+  _f_c_p3:
+  dq 0xC51701B839A25204
+  dw 0x3FAE
+  _f_c_2opi:
+  dq 0xA2F9836E4E441529
+  dw 0x3FFE
+  _f_c_lim:
+  dq 0xC90FDAA22168C234
+  dw 0x4017
+  _f_trig:
+    fld st0
+    fabs
+    fld tbyte [_f_c_lim]
+    fcomip st1
+    fstp st0
+    jb .nored
+    fld tbyte [_f_c_2opi]
+    fmul st0, st1
+    frndint
+    sub rsp, 8
+    fist dword [rsp]
+    mov eax, [rsp]
+    add rsp, 8
+    fld st0
+    fld tbyte [_f_c_p1]
+    fmulp st1, st0
+    fsubp st2, st0
+    fld st0
+    fld tbyte [_f_c_p2]
+    fmulp st1, st0
+    fsubp st2, st0
+    fld tbyte [_f_c_p3]
+    fmulp st1, st0
+    fsubp st1, st0
+    fsincos
+    and eax, 3
+    ret
+  .nored:
+    fsincos
+    xor eax, eax
+    ret
+  _f_sinx:
+    call _f_trig
+    test al, 1
+    jz .s
+    fstp st1
+    jmp .n
+  .s:
+    fstp st0
+  .n:
+    test al, 2
+    jz .e
+    fchs
+  .e:
+    ret
+  _f_cosx:
+    call _f_trig
+    test al, 1
+    jz .c
+    fstp st0
+    jmp .n
+  .c:
+    fstp st1
+  .n:
+    lea ecx, [rax+1]
+    test cl, 2
+    jz .e
+    fchs
+  .e:
+    ret
+  _f_tanx:
+    call _f_trig
+    test al, 1
+    jnz .o
+    fdivp st1, st0
+    ret
+  .o:
+    fxch
+    fdivp st1, st0
+    fchs
+    ret
+  _f_trig_h:
+  _f_trig_skip:
+  end if
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov [rsp+8], rcx
+  mov [rsp+16], rdx
+  fld qword [rsp+0]
+  fld qword [rsp+0]
+  fmulp st1, st0
+  fld qword [rsp+8]
+  fld qword [rsp+8]
+  fmulp st1, st0
+  faddp st1, st0
+  mov r9, 0x4000000000000000
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fld qword [rsp+0]
+  fmulp st1, st0
+  fld qword [rsp+8]
+  fmulp st1, st0
+  fld qword [rsp+16]
+  call _f_cosx
+  fmulp st1, st0
+  faddp st1, st0
+  fsqrt
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd beat 2 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov [rsp+8], rcx
+  fld qword [rsp+0]
+  fld qword [rsp+8]
+  fsubp st1, st0
+  fabs
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd spl 1 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov r9, 0x4034000000000000
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fld qword [rsp+0]
+  mov r9, 0x3EF4F8B588E368F1
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fdivp st1, st0
+  fldlg2
+  fxch
+  fyl2x
+  fmulp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd spl_p 1 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov r9, 0x3EF4F8B588E368F1
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fld qword [rsp+0]
+  mov r9, 0x4034000000000000
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fdivp st1, st0
+  mov r9, 0x4024000000000000
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fyl2x
+  fld st0
+  frndint
+  fsub st1, st0
+  fxch
+  f2xm1
+  fld1
+  faddp
+  fscale
+  fstp st1
+  fmulp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd db_i 1 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov r9, 0x4024000000000000
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fld qword [rsp+0]
+  mov r9, 0x3D719799812DEA11
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fdivp st1, st0
+  fldlg2
+  fxch
+  fyl2x
+  fmulp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd db_sum 2 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov [rsp+8], rcx
+  mov r9, 0x4024000000000000
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fld qword [rsp+0]
+  mov r9, 0x4024000000000000
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fdivp st1, st0
+  mov r9, 0x4024000000000000
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fyl2x
+  fld st0
+  frndint
+  fsub st1, st0
+  fxch
+  f2xm1
+  fld1
+  faddp
+  fscale
+  fstp st1
+  fld qword [rsp+8]
+  mov r9, 0x4024000000000000
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fdivp st1, st0
+  mov r9, 0x4024000000000000
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fyl2x
+  fld st0
+  frndint
+  fsub st1, st0
+  fxch
+  f2xm1
+  fld1
+  faddp
+  fscale
+  fstp st1
+  faddp st1, st0
+  fldlg2
+  fxch
+  fyl2x
+  fmulp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd doppler_s 4 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov [rsp+8], rcx
+  mov [rsp+16], rdx
+  mov [rsp+24], r8
+  fld qword [rsp+0]
+  fld qword [rsp+8]
+  fld qword [rsp+16]
+  faddp st1, st0
+  fmulp st1, st0
+  fld qword [rsp+8]
+  fld qword [rsp+24]
+  fsubp st1, st0
+  fdivp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd note 1 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov r9, 0x407B800000000000
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fld qword [rsp+0]
+  mov r9, 0x4051400000000000
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fsubp st1, st0
+  mov r9, 0x4028000000000000
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fdivp st1, st0
+  mov r9, 0x4000000000000000
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fyl2x
+  fld st0
+  frndint
+  fsub st1, st0
+  fxch
+  f2xm1
+  fld1
+  faddp
+  fscale
+  fstp st1
+  fmulp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd string_f 3 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov [rsp+8], rcx
+  mov [rsp+16], rdx
+  fld qword [rsp+8]
+  fld qword [rsp+16]
+  fdivp st1, st0
+  fsqrt
+  mov r9, 0x4000000000000000
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fld qword [rsp+0]
+  fmulp st1, st0
+  fdivp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd pipe_open 3 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov [rsp+8], rcx
+  mov [rsp+16], rdx
+  fld qword [rsp+16]
+  fld qword [rsp+8]
+  fmulp st1, st0
+  mov r9, 0x4000000000000000
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fld qword [rsp+0]
+  fmulp st1, st0
+  fdivp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd pipe_closed 3 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov [rsp+8], rcx
+  mov [rsp+16], rdx
+  mov r9, 0x4000000000000000
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fld qword [rsp+16]
+  fmulp st1, st0
+  mov r9, 0x3FF0000000000000
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fsubp st1, st0
+  fld qword [rsp+8]
+  fmulp st1, st0
+  mov r9, 0x4010000000000000
+  mov [rsp+32], r9
+  fld qword [rsp+32]
+  fld qword [rsp+0]
+  fmulp st1, st0
+  fdivp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48
+cmd acoustic_r 2 none
+  sub rsp, 48
+  mov [rsp+0], rax
+  mov [rsp+8], rcx
+  fld qword [rsp+8]
+  fld qword [rsp+0]
+  fsubp st1, st0
+  fld qword [rsp+8]
+  fld qword [rsp+0]
+  faddp st1, st0
+  fdivp st1, st0
+  fld qword [rsp+8]
+  fld qword [rsp+0]
+  fsubp st1, st0
+  fld qword [rsp+8]
+  fld qword [rsp+0]
+  faddp st1, st0
+  fdivp st1, st0
+  fmulp st1, st0
+  fstp qword [rsp]
+  mov rax, [rsp]
+  add rsp, 48

@@ -1,0 +1,124 @@
+name: hw
+desc: small PC hardware helpers: serial port (COM1), CMOS clock, PIT timer, PIC/APIC end-of-interrupt, keyboard controller, reboot, emulator exit
+hint: PC hardware through I/O ports. Ring 0 / bare metal only (a normal Windows/Linux program is not allowed to touch ports)
+doc com_init()          set up COM1 at 115200 baud 8N1
+doc com_out(c)          send byte c on COM1 (waits until the port is ready)
+doc com_in()            read a byte from COM1, or -1 if none is waiting
+doc cmos_read(reg)      read a CMOS / real-time-clock register (0 = seconds, 2 = minutes, 4 = hours ... in BCD)
+doc pit_set(hz)         program timer channel 0 to fire hz times per second
+doc pic_eoi(irq)        tell the 8259 interrupt controller that interrupt irq (0..15) is finished
+doc apic_eoi(base)      tell the local APIC (register base, usually 0xFEE00000) that an interrupt is finished
+doc lapic_id(base)      the local APIC id of this core
+doc kbd_read()          read a keyboard scan code, or -1 if none is waiting
+doc delay_us(n)         wait about n microseconds (I/O port delay, not exact)
+doc reboot()            reset the PC through the keyboard controller
+doc qemu_exit(code)     stop QEMU started with -device isa-debug-exit (exit status = code*2+1)
+cmd com_init 0 cpu
+  xor eax, eax
+  mov edx, 3F9h
+  out dx, al
+  mov edx, 3FBh
+  mov al, 80h
+  out dx, al
+  mov edx, 3F8h
+  mov al, 1
+  out dx, al
+  mov edx, 3F9h
+  xor eax, eax
+  out dx, al
+  mov edx, 3FBh
+  mov al, 3
+  out dx, al
+  mov edx, 3FAh
+  mov al, 0C7h
+  out dx, al
+  mov edx, 3FCh
+  mov al, 0Bh
+  out dx, al
+  xor eax, eax
+cmd com_out 1 cpu
+  mov r8d, eax
+  mov edx, 3FDh
+  mov ecx, 1000000
+  @@:
+  in al, dx
+  test al, 20h
+  jnz @f
+  dec ecx
+  jnz @b
+  @@:
+  mov edx, 3F8h
+  mov eax, r8d
+  out dx, al
+  xor eax, eax
+cmd com_in 0 cpu
+  mov edx, 3FDh
+  in al, dx
+  mov ecx, -1
+  test al, 1
+  jz @f
+  mov dl, 0F8h
+  in al, dx
+  movzx ecx, al
+  @@:
+  movsxd rax, ecx
+cmd cmos_read 1 cpu
+  and eax, 7Fh
+  mov edx, 70h
+  out dx, al
+  mov edx, 71h
+  in al, dx
+  movzx eax, al
+cmd pit_set 1 cpu
+  mov ecx, eax
+  mov eax, 1193182
+  xor edx, edx
+  div ecx
+  mov r8d, eax
+  mov al, 34h
+  out 43h, al
+  mov eax, r8d
+  out 40h, al
+  shr eax, 8
+  out 40h, al
+  xor eax, eax
+cmd pic_eoi 1 cpu
+  cmp eax, 8
+  jb @f
+  mov al, 20h
+  out 0A0h, al
+  @@:
+  mov al, 20h
+  out 20h, al
+  xor eax, eax
+cmd apic_eoi 1 cpu
+  mov dword [rax+0B0h], 0
+  xor eax, eax
+cmd lapic_id 1 cpu
+  mov eax, [rax+20h]
+  shr eax, 24
+cmd kbd_read 0 cpu
+  in al, 64h
+  mov ecx, -1
+  test al, 1
+  jz @f
+  in al, 60h
+  movzx ecx, al
+  @@:
+  movsxd rax, ecx
+cmd delay_us 1 cpu
+  mov ecx, eax
+  @@:
+  sub ecx, 1
+  jb @f
+  out 80h, al
+  jmp @b
+  @@:
+  xor eax, eax
+cmd reboot 0 cpu
+  mov al, 0FEh
+  out 64h, al
+  hlt
+cmd qemu_exit 1 cpu
+  out 0F4h, al
+  xor eax, eax

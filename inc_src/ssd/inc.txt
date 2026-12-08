@@ -1,0 +1,73 @@
+name: ssd
+desc: NVMe SSD controller registers, admin/IO queues and doorbells (memory-mapped)
+hint: talks to an NVMe controller through its BAR0 memory registers (find BAR0 with in:gpu pci_find/pci_bar, or use class code 0x010802). Ring 0 / bare metal only
+doc nvme_cap(bar)                      CAP register (64 bit)
+doc nvme_vs(bar)                       version register
+doc nvme_csts(bar)                     status register (bit 0 = ready, bit 1 = fatal)
+doc nvme_enable(bar)                   set CC.EN = 1
+doc nvme_disable(bar)                  clear CC.EN
+doc nvme_set_cc(bar, v)                write the whole CC register
+doc nvme_set_admin(bar, asq, acq, n)   admin queue: address of submission queue, completion queue, n entries (each 1..4096)
+doc nvme_doorbell(bar, qid, cq, v)     ring a doorbell: cq = 0 submission tail / 1 completion head (uses CAP.DSTRD)
+doc nvme_submit(sq, tail, cmd)         copy the 64-byte command at raw address cmd into slot tail of the queue at sq
+doc nvme_cq_phase(cq, head)            phase bit of completion entry head (compare with your expected phase)
+doc nvme_cq_status(cq, head)           status field (0 = success) of completion entry head
+cmd nvme_cap 1 cpu
+  mov rax, [rax]
+cmd nvme_vs 1 cpu
+  mov eax, [rax+8]
+cmd nvme_csts 1 cpu
+  mov eax, [rax+1Ch]
+cmd nvme_enable 1 cpu
+  or dword [rax+14h], 1
+  mfence
+  xor eax, eax
+cmd nvme_disable 1 cpu
+  and dword [rax+14h], -2
+  mfence
+  xor eax, eax
+cmd nvme_set_cc 2 cpu
+  mov [rax+14h], ecx
+  mfence
+  xor eax, eax
+cmd nvme_set_admin 4 cpu
+  lea r9d, [r8-1]
+  mov r10d, r9d
+  shl r10d, 16
+  or r10d, r9d
+  mov [rax+24h], r10d
+  mov [rax+28h], rcx
+  mov [rax+30h], rdx
+  mfence
+  xor eax, eax
+cmd nvme_doorbell 4 cpu
+  mov r9, [rax]
+  shr r9, 32
+  and r9d, 0Fh
+  lea r10, [rcx*2+rdx]
+  mov ecx, r9d
+  mov r11d, 4
+  shl r11d, cl
+  imul r10, r11
+  mov [rax+r10+1000h], r8d
+  mfence
+  xor eax, eax
+cmd nvme_submit 3 cpu
+  cld
+  shl rcx, 6
+  lea rdi, [rax+rcx]
+  mov rsi, rdx
+  mov ecx, 8
+  rep movsq
+  mfence
+  xor eax, eax
+cmd nvme_cq_phase 2 cpu
+  shl rcx, 4
+  mov eax, [rax+rcx+12]
+  shr eax, 16
+  and eax, 1
+cmd nvme_cq_status 2 cpu
+  shl rcx, 4
+  mov eax, [rax+rcx+12]
+  shr eax, 17
+  and eax, 7FFFh

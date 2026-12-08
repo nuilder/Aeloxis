@@ -1,0 +1,1042 @@
+# Photon text front-end: assembly text (a subset of Intel / fasm syntax) -> 64-byte records for photon_core.axis.   NO OS.
+#   ph_text(src, n, recs, sym) -> number of records, or -1 on error (ERR = code, ERRLINE = line)
+#   src  = n bytes of text   recs = room for  (n / 2) + 2  records (64 bytes each)   sym = room for  32768 + (n * 8)  bytes
+#   NLAB = number of different label names (ids 0 .. NLAB-1) - the caller sizes the LAB table with it.
+# Needs photon_names.axis (generated) loaded before it.
+# Supported: labels (name:), jmp / jcc / call label, jmp / call reg, ALU (add or adc sbb and sub xor cmp test mov) in all forms
+#   (reg/imm/[mem], byte word dword qword), lea, imul, push pop, neg not inc dec idiv div mul, shifts, setcc cmovcc movzx movsx movsxd,
+#   ret cqo cdq hlt int3 syscall leave nop cld int, db dw dd dq (numbers), align n, times n db v, ; comments.
+pub SRC = 0
+pub SN = 0
+pub CP = 0
+pub RECS = 0
+pub NREC = 0
+pub SYM = 0
+pub NLAB = 0
+pub NENT = 0
+pub LINE = 1
+pub ERR = 0
+pub ERRLINE = 0
+pub W_S = 0
+pub W_N = 0
+pub W_KEY = 0
+pub N_V = 0
+pub N_OK = 0
+# the operand just parsed:  T 0 none 1 reg 2 imm 3 mem 4 name
+pub P_T = 0
+pub P_V = 0
+pub P_K = 0
+pub P_SZ = 0
+pub P_BASE = -1
+pub P_IDX = -1
+pub P_SC = 0
+pub P_DISP = 0
+pub P_NS = 0
+pub P_LBL = -1
+pub IMM_L = 0
+pub DISP_L = 0
+pub P_NN = 0
+pub A_T = 0
+pub A_V = 0
+pub A_K = 0
+pub A_SZ = 0
+pub A_BASE = -1
+pub A_IDX = -1
+pub A_SC = 0
+pub A_DISP = 0
+pub A_NS = 0
+pub A_NN = 0
+pub B_T = 0
+pub B_V = 0
+pub B_K = 0
+pub B_SZ = 0
+pub B_BASE = -1
+pub B_IDX = -1
+pub B_SC = 0
+pub B_DISP = 0
+pub B_NS = 0
+pub B_NN = 0
+
+function fail(code): {
+  if ERR == 0: {
+    ERR = code
+    ERRLINE = LINE
+  }
+  return 0
+}
+function ch(): {
+  if CP >= SN: {
+    return 0
+  }
+  return peek(SRC, CP)
+}
+function lower(c): {
+  if (c >= 65) and (c <= 90): {
+    return c + 32
+  }
+  return c
+}
+function is_digit(c): {
+  return (c >= 48) and (c <= 57)
+}
+function is_id(c): {
+  return ((c >= 97) and (c <= 122)) or ((c >= 65) and (c <= 90)) or ((c >= 48) and (c <= 57)) or (c == 95) or (c == 46) or (c == 36) or (c == 64) or (c == 63)
+}
+function skip_sp(): {
+  while (ch() == 32) or (ch() == 9) or (ch() == 13): {
+    CP = CP + 1
+  }
+  return 0
+}
+function at_end(): {                    # end of the statement : end of line / text / comment
+  scr c = ch()
+  return (c == 0) or (c == 10) or (c == 59)
+}
+# an identifier at the cursor -> W_S start, W_N length, W_KEY packed lowercase key (-1 when longer than 7)
+function rd_word(): {
+  W_S = CP
+  W_KEY = 0
+  scr n = 0
+  while is_id(ch()): {
+    if n < 7: {
+      W_KEY = (W_KEY * 256) + lower(ch())
+    }
+    n = n + 1
+    CP = CP + 1
+  }
+  W_N = n
+  if n > 7: {
+    W_KEY = -1
+  }
+  return n
+}
+function hexval(c): {
+  if (c >= 48) and (c <= 57): {
+    return c - 48
+  }
+  if (c >= 97) and (c <= 102): {
+    return (c - 97) + 10
+  }
+  if (c >= 65) and (c <= 70): {
+    return (c - 65) + 10
+  }
+  return -1
+}
+# a number at the cursor (optional sign, decimal or 0x hex or ...h) -> N_V ; N_OK = 1 when there was one
+function num(): {
+  scr neg = 0
+  N_V = 0
+  N_OK = 0
+  if ch() == 45: {
+    neg = 1
+    CP = CP + 1
+  }
+  elif ch() == 43: {
+    CP = CP + 1
+  }
+  scr v = 0
+  if (ch() == 48) and ((peek(SRC, CP + 1) == 120) or (peek(SRC, CP + 1) == 88)): {
+    CP = CP + 2
+    while hexval(ch()) >= 0: {
+      v = (v * 16) + hexval(ch())
+      N_OK = 1
+      CP = CP + 1
+    }
+  }
+  else: {
+    while is_digit(ch()): {
+      v = (v * 10) + (ch() - 48)
+      N_OK = 1
+      CP = CP + 1
+    }
+  }
+  if neg == 1: {
+    v = 0 - v
+  }
+  N_V = v
+  return N_OK
+}
+
+# ---------------- labels : hash table in SYM ----------------
+#   SYM qword 0..4095 = bucket heads (entry number + 1) ; entries from qword 4096 : start, length, id, next, is-constant, value  (6 qwords)
+function label_id(s, n): {
+  scr h = 5381
+  scr i = 0
+  while i < n: {
+    h = (h * 33) + peek(SRC, s + i)
+    i = i + 1
+  }
+  scr bk = band(h, 4095)
+  scr e = peekq(SYM, bk)
+  while e != 0: {
+    scr q = 4096 + ((e - 1) * 6)
+    if peekq(SYM, q + 1) == n: {
+      scr os = peekq(SYM, q)
+      scr j = 0
+      while (j < n) and (peek(SRC, os + j) == peek(SRC, s + j)): {
+        j = j + 1
+      }
+      if j == n: {
+        return peekq(SYM, q + 2)
+      }
+    }
+    e = peekq(SYM, q + 3)
+  }
+  scr nq = 4096 + (NENT * 6)
+  pokeq(SYM, nq + 4, 0)
+  pokeq(SYM, nq, s)
+  pokeq(SYM, nq + 1, n)
+  pokeq(SYM, nq + 2, NLAB)
+  pokeq(SYM, nq + 3, peekq(SYM, bk))
+  NENT = NENT + 1
+  pokeq(SYM, bk, NENT)
+  NLAB = NLAB + 1
+  return NLAB - 1
+}
+
+function emit(op, a, b, imm, idx, sc, disp, sz): {
+  if ERR != 0: {
+    return 0
+  }
+  scr q = NREC * 8
+  if IMM_L == 1: {
+    op = op + 65536
+  }
+  if DISP_L == 1: {
+    op = op + 131072
+  }
+  pokeq(RECS, q, op)
+  pokeq(RECS, q + 1, a)
+  pokeq(RECS, q + 2, b)
+  pokeq(RECS, q + 3, imm)
+  pokeq(RECS, q + 4, idx)
+  pokeq(RECS, q + 5, sc)
+  pokeq(RECS, q + 6, disp)
+  pokeq(RECS, q + 7, sz)
+  NREC = NREC + 1
+  return 1
+}
+
+# ---------------- constants and expressions ----------------
+#   NAME = expr   NAME equ expr   (defined before use) ; expr: numbers, constants, ( ) unary - + ~ , * / % , + - , << >> , and or xor  (fasm precedence)
+pub X_V = 0
+function cst_q(id): {                    # entry of a name (its id is its entry number)
+  return 4096 + (id * 6)
+}
+function is_cst(s, n): {                 # the name is a constant -> 1
+  scr id = label_id(s, n)
+  return peekq(SYM, cst_q(id) + 4)
+}
+function ex_atom(): {
+  skip_sp()
+  scr c = ch()
+  if c == 40: {
+    CP = CP + 1
+    ex_or()
+    skip_sp()
+    if ch() != 41: {
+      fail(50)
+      return 0
+    }
+    CP = CP + 1
+    return 1
+  }
+  if c == 45: {
+    CP = CP + 1
+    ex_atom()
+    X_V = 0 - X_V
+    return 1
+  }
+  if c == 43: {
+    CP = CP + 1
+    return ex_atom()
+  }
+  if c == 126: {
+    CP = CP + 1
+    ex_atom()
+    X_V = bnot(X_V)
+    return 1
+  }
+  if is_digit(c): {
+    num()
+    X_V = N_V
+    return 1
+  }
+  if rd_word() == 0: {
+    fail(51)
+    return 0
+  }
+  scr id = label_id(W_S, W_N)
+  scr q = cst_q(id)
+  if peekq(SYM, q + 4) == 0: {
+    fail(52)
+    return 0
+  }
+  X_V = peekq(SYM, q + 5)
+  return 1
+}
+function ex_mul(): {
+  ex_atom()
+  scr v = X_V
+  while ERR == 0: {
+    skip_sp()
+    scr c = ch()
+    if c == 42: {
+      CP = CP + 1
+      ex_atom()
+      v = v * X_V
+    }
+    elif c == 47: {
+      CP = CP + 1
+      ex_atom()
+      if X_V == 0: {
+        fail(53)
+        return 0
+      }
+      v = v / X_V
+    }
+    elif c == 37: {
+      CP = CP + 1
+      ex_atom()
+      if X_V == 0: {
+        fail(53)
+        return 0
+      }
+      v = v % X_V
+    }
+    else: {
+      X_V = v
+      return 1
+    }
+  }
+  return 0
+}
+function ex_add(): {
+  ex_mul()
+  scr v = X_V
+  while ERR == 0: {
+    skip_sp()
+    scr c = ch()
+    if c == 43: {
+      CP = CP + 1
+      ex_mul()
+      v = v + X_V
+    }
+    elif c == 45: {
+      CP = CP + 1
+      ex_mul()
+      v = v - X_V
+    }
+    else: {
+      X_V = v
+      return 1
+    }
+  }
+  return 0
+}
+function ex_shift(): {
+  ex_add()
+  scr v = X_V
+  while ERR == 0: {
+    skip_sp()
+    if (ch() == 60) and (peek(SRC, CP + 1) == 60): {
+      CP = CP + 2
+      ex_add()
+      v = shl(v, X_V)
+    }
+    elif (ch() == 62) and (peek(SRC, CP + 1) == 62): {
+      CP = CP + 2
+      ex_add()
+      v = shr(v, X_V)
+    }
+    else: {
+      X_V = v
+      return 1
+    }
+  }
+  return 0
+}
+function kw_at(w0, w1, w2): {            # the word  w0 w1 w2  (lowercase letters, w2 = 0 for two letters) at the cursor, then a non-name character
+  skip_sp()
+  if (lower(ch()) != w0) or (lower(peek(SRC, CP + 1)) != w1): {
+    return 0
+  }
+  if w2 != 0: {
+    if lower(peek(SRC, CP + 2)) != w2: {
+      return 0
+    }
+    if is_id(peek(SRC, CP + 3)): {
+      return 0
+    }
+    return 3
+  }
+  if is_id(peek(SRC, CP + 2)): {
+    return 0
+  }
+  return 2
+}
+function ex_or(): {
+  ex_shift()
+  scr v = X_V
+  while ERR == 0: {
+    scr k = kw_at(97, 110, 100)           # and
+    if k != 0: {
+      CP = CP + k
+      ex_shift()
+      v = band(v, X_V)
+      continue
+    }
+    k = kw_at(111, 114, 0)                # or
+    if k != 0: {
+      CP = CP + k
+      ex_shift()
+      v = bor(v, X_V)
+      continue
+    }
+    k = kw_at(120, 111, 114)              # xor
+    if k != 0: {
+      CP = CP + k
+      ex_shift()
+      v = bxor(v, X_V)
+      continue
+    }
+    X_V = v
+    return 1
+  }
+  return 0
+}
+function expr(): {                       # an expression at the cursor -> X_V ; 1 = ok
+  ex_or()
+  return ERR == 0
+}
+
+# ---------------- operands ----------------
+function parse_mem(): {
+  P_LBL = -1
+  P_BASE = -1
+  P_IDX = -1
+  P_SC = 0
+  P_DISP = 0
+  scr sign = 1
+  scr done = 0
+  while done == 0: {
+    skip_sp()
+    scr c = ch()
+    if (c == 0) or (c == 10): {
+      fail(11)
+      return 0
+    }
+    if c == 93: {
+      CP = CP + 1
+      done = 1
+    }
+    elif c == 43: {
+      sign = 1
+      CP = CP + 1
+    }
+    elif c == 45: {
+      sign = 0 - 1
+      CP = CP + 1
+    }
+    elif is_digit(c): {
+      num()
+      skip_sp()
+      if ch() == 42: {                     # 2*rax
+        CP = CP + 1
+        skip_sp()
+        rd_word()
+        scr r0 = reg_key(W_KEY)
+        if (r0 < 100) or (r0 > 199) or (P_IDX >= 0): {
+          fail(12)
+          return 0
+        }
+        P_IDX = r0 - 100
+        P_SC = N_V
+      }
+      else: {
+        P_DISP = P_DISP + (sign * N_V)
+      }
+      sign = 1
+    }
+    else: {
+      if rd_word() == 0: {
+        fail(13)
+        return 0
+      }
+      scr r = reg_key(W_KEY)
+      if ((r < 100) or (r > 199)) and (is_cst(W_S, W_N) == 1): {          # [rbx + CONST]
+        P_DISP = P_DISP + (sign * peekq(SYM, cst_q(label_id(W_S, W_N)) + 5))
+        sign = 1
+        continue
+      }
+      if (r < 100) or (r > 199): {                  # not a register : a label  [name + 8]  [rbx + name]
+        if P_LBL >= 0: {
+          fail(14)
+          return 0
+        }
+        P_LBL = label_id(W_S, W_N)
+        sign = 1
+        continue
+      }
+      r = r - 100
+      skip_sp()
+      if ch() == 42: {
+        CP = CP + 1
+        skip_sp()
+        num()
+        if (P_IDX >= 0) or (N_OK == 0): {
+          fail(12)
+          return 0
+        }
+        P_IDX = r
+        P_SC = N_V
+      }
+      elif P_BASE < 0: {
+        P_BASE = r
+      }
+      elif P_IDX < 0: {
+        P_IDX = r
+        P_SC = 1
+      }
+      else: {
+        fail(12)
+        return 0
+      }
+      sign = 1
+    }
+  }
+  if (P_BASE < 0) and (P_IDX >= 0) and (P_SC == 1): {
+    P_BASE = P_IDX
+    P_IDX = -1
+    P_SC = 0
+  }
+  if P_LBL >= 0: {
+    P_DISP = ((P_LBL + 1) * 4294967296) + (P_DISP + 2147483648)
+    DISP_L = 1
+  }
+  return 1
+}
+function operand(): {
+  P_T = 0
+  P_V = 0
+  P_K = 0
+  P_SZ = 0
+  skip_sp()
+  if at_end(): {
+    return 0
+  }
+  scr c = ch()
+  if c == 91: {
+    CP = CP + 1
+    P_T = 3
+    return parse_mem()
+  }
+  if is_digit(c) or (c == 45) or (c == 43) or (c == 40) or (c == 126): {
+    P_T = 2
+    if expr() == 0: {
+      fail(15)
+      return 0
+    }
+    P_V = X_V
+    return 1
+  }
+  scr w0 = CP
+  if rd_word() == 0: {
+    fail(16)
+    return 0
+  }
+  if (reg_key(W_KEY) < 0) and (size_key(W_KEY) == 0) and (is_cst(W_S, W_N) == 1): {      # a constant (or an expression that starts with one)
+    CP = w0
+    P_T = 2
+    if expr() == 0: {
+      fail(15)
+      return 0
+    }
+    P_V = X_V
+    return 1
+  }
+  scr sz = size_key(W_KEY)
+  if sz != 0: {                            # qword [..]  dword ptr [..]
+    skip_sp()
+    scr s2 = CP
+    if rd_word() > 0: {
+      if W_KEY != K_PTR: {
+        CP = s2
+      }
+    }
+    skip_sp()
+    if ch() != 91: {
+      fail(17)
+      return 0
+    }
+    CP = CP + 1
+    P_T = 3
+    P_SZ = sz
+    return parse_mem()
+  }
+  scr r = reg_key(W_KEY)
+  if r >= 0: {
+    P_T = 1
+    P_K = r / 100
+    P_V = r - (P_K * 100)
+    return 1
+  }
+  if (W_KEY == K_SHORT) or (W_KEY == K_NEAR): {      # jmp short label
+    skip_sp()
+    return operand()
+  }
+  P_T = 4
+  P_NS = W_S
+  P_NN = W_N
+  return 1
+}
+function take_a(): {
+  A_T = P_T
+  A_V = P_V
+  A_K = P_K
+  A_SZ = P_SZ
+  A_BASE = P_BASE
+  A_IDX = P_IDX
+  A_SC = P_SC
+  A_DISP = P_DISP
+  A_NS = P_NS
+  A_NN = P_NN
+  return 0
+}
+function take_b(): {
+  B_T = P_T
+  B_V = P_V
+  B_K = P_K
+  B_SZ = P_SZ
+  B_BASE = P_BASE
+  B_IDX = P_IDX
+  B_SC = P_SC
+  B_DISP = P_DISP
+  B_NS = P_NS
+  B_NN = P_NN
+  return 0
+}
+function ksz(k): {                       # register kind -> operand size
+  if k == 1: {
+    return 8
+  }
+  if k == 2: {
+    return 4
+  }
+  if k == 4: {
+    return 2
+  }
+  return 1
+}
+# two operands  A , B
+function two(): {
+  A_T = 0
+  B_T = 0
+  if operand() == 0: {
+    return fail(20)
+  }
+  take_a()
+  skip_sp()
+  if ch() != 44: {
+    return 1
+  }
+  CP = CP + 1
+  if operand() == 0: {
+    return fail(21)
+  }
+  take_b()
+  if B_T == 4: {                             # mov rcx, label  /  cmp rax, label : the address as a 32-bit immediate
+    B_T = 2
+    B_V = ((label_id(B_NS, B_NN) + 1) * 4294967296) + 2147483648
+    IMM_L = 1
+  }
+  return 2
+}
+
+# ---------------- one instruction (mnemonic already read, m = its code) ----------------
+function instr(m): {
+  scr nop = 0
+  if m >= 6000: {
+    return directive(m)
+  }
+  if m >= 5000: {                                    # no operand / int
+    if m == 5100: {
+      if operand() == 0: {
+        return fail(22)
+      }
+      emit(313, 0, 0, P_V, -1, 0, 0, 8)
+      return 1
+    }
+    emit(300 + (m - 5000), 0, 0, 0, -1, 0, 0, 8)
+    return 1
+  }
+  if (m >= 4200) and (m < 4300): {                   # jcc label
+    if operand() == 0: {
+      return fail(23)
+    }
+    if P_T != 4: {
+      return fail(24)
+    }
+    emit(502, m - 4200, label_id(P_NS, P_NN), 0, -1, 0, 0, 8)
+    return 1
+  }
+  nop = two()
+  if nop == 0: {
+    return 0
+  }
+  if (m >= 4100) and (m < 4200): {                   # cmovcc
+    if (A_T != 1) or (B_T != 1) or (A_K != B_K): {
+      return fail(25)
+    }
+    emit(223, A_V, B_V, m - 4100, -1, 0, 0, ksz(A_K))
+    return 1
+  }
+  if (m >= 4000) and (m < 4100): {                   # setcc r8
+    if (A_T != 1) or (A_K != 3): {
+      return fail(26)
+    }
+    emit(213, A_V, 0, m - 4000, -1, 0, 0, 8)
+    return 1
+  }
+  if (m >= 3100) and (m <= 3103): {                  # push pop call jmp
+    if m == 3100: {
+      if A_T == 1: {
+        emit(200, A_V, 0, 0, -1, 0, 0, 8)
+        return 1
+      }
+      if A_T == 2: {
+        emit(212, 0, 0, A_V, -1, 0, 0, 8)
+        return 1
+      }
+      if A_T == 4: {
+        IMM_L = 1
+        emit(212, 0, 0, ((label_id(A_NS, A_NN) + 1) * 4294967296) + 2147483648, -1, 0, 0, 8)
+        return 1
+      }
+      return fail(27)
+    }
+    if m == 3101: {
+      if A_T != 1: {
+        return fail(27)
+      }
+      emit(201, A_V, 0, 0, -1, 0, 0, 8)
+      return 1
+    }
+    if A_T == 4: {
+      scr lop = 503
+      if m == 3103: {
+        lop = 501
+      }
+      emit(lop, 0, label_id(A_NS, A_NN), 0, -1, 0, 0, 8)
+      return 1
+    }
+    if (A_T == 1) and (A_K == 1): {
+      emit(210 + (m - 3102), A_V, 0, 0, -1, 0, 0, 8)
+      return 1
+    }
+    return fail(27)
+  }
+  if (m >= 3104) and (m <= 3106): {                  # movzx movsx movsxd
+    if A_T != 1: {
+      return fail(28)
+    }
+    scr dz = ksz(A_K)
+    scr mo = 0
+    if B_T == 1: {
+      if m == 3104: {
+        if B_K == 3: {
+          mo = 214
+        }
+        elif B_K == 4: {
+          mo = 226
+        }
+      }
+      elif m == 3105: {
+        if B_K == 3: {
+          mo = 230
+        }
+        elif B_K == 4: {
+          mo = 231
+        }
+      }
+      elif B_K == 2: {
+        mo = 232
+      }
+      if mo == 0: {
+        return fail(28)
+      }
+      emit(mo, A_V, B_V, 0, -1, 0, 0, dz)
+      return 1
+    }
+    if B_T == 3: {
+      if m == 3104: {
+        if B_SZ == 1: {
+          mo = 224
+        }
+        elif B_SZ == 2: {
+          mo = 225
+        }
+      }
+      elif m == 3105: {
+        if B_SZ == 1: {
+          mo = 227
+        }
+        elif B_SZ == 2: {
+          mo = 228
+        }
+      }
+      elif B_SZ == 4: {
+        mo = 229
+      }
+      if mo == 0: {
+        return fail(28)
+      }
+      emit(mo, A_V, B_BASE, 0, B_IDX, B_SC, B_DISP, dz)
+      return 1
+    }
+    return fail(28)
+  }
+  return instr2(m, nop)
+}
+function instr2(m, nop): {
+  if (m >= 3000) and (m < 3100): {                   # shl shr sar
+    scr k = m - 3000
+    if (A_T == 1) and (nop == 2) and (B_T == 2): {
+      emit(217 + k, A_V, 0, B_V, -1, 0, 0, ksz(A_K))
+      return 1
+    }
+    if (A_T == 1) and (nop == 2) and (B_T == 1) and (B_K == 3) and (B_V == 1): {
+      emit(220 + k, A_V, 0, 0, -1, 0, 0, ksz(A_K))
+      return 1
+    }
+    return fail(29)
+  }
+  if (m >= 2000) and (m < 3000): {                   # neg not inc dec idiv div mul
+    if (A_T != 1) or (nop != 1): {
+      return fail(30)
+    }
+    emit(m - 2000, A_V, 0, 0, -1, 0, 0, ksz(A_K))
+    return 1
+  }
+  if (m >= 1000) and (m < 1100): {
+    return alu(m - 1000, nop)
+  }
+  return fail(31)
+}
+function alu(k, nop): {
+  if (k == 11) and (nop == 1): {                     # imul r
+    if A_T != 1: {
+      return fail(32)
+    }
+    emit(209, A_V, 0, 0, -1, 0, 0, ksz(A_K))
+    return 1
+  }
+  if nop != 2: {
+    return fail(33)
+  }
+  if A_T == 1: {
+    scr sz = ksz(A_K)
+    if B_T == 1: {
+      if (k > 9) or (B_K != A_K): {
+        return fail(34)
+      }
+      emit(100 + k, A_V, B_V, 0, -1, 0, 0, sz)
+      return 1
+    }
+    if B_T == 2: {
+      if k > 9: {
+        return fail(35)
+      }
+      if (k == 9) and (sz == 8): {
+        emit(216, A_V, 0, B_V, -1, 0, 0, 8)
+        return 1
+      }
+      emit(120 + k, A_V, 0, B_V, -1, 0, 0, sz)
+      return 1
+    }
+    if B_T == 3: {
+      if k == 8: {
+        return fail(36)
+      }
+      emit(140 + k, A_V, B_BASE, 0, B_IDX, B_SC, B_DISP, sz)
+      return 1
+    }
+    return fail(37)
+  }
+  if A_T == 3: {
+    if k > 9: {
+      return fail(38)
+    }
+    if B_T == 1: {
+      emit(160 + k, B_V, A_BASE, 0, A_IDX, A_SC, A_DISP, ksz(B_K))
+      return 1
+    }
+    if B_T == 2: {
+      if A_SZ == 0: {
+        return fail(39)
+      }
+      emit(180 + k, 0, A_BASE, B_V, A_IDX, A_SC, A_DISP, A_SZ)
+      return 1
+    }
+  }
+  return fail(40)
+}
+function directive(m): {
+  if m == 6102: {                                    # org n
+    if operand() == 0: {
+      return fail(41)
+    }
+    emit(704, P_V, 0, 0, -1, 0, 0, 8)
+    return 1
+  }
+  if m == 6100: {                                    # align n
+    if operand() == 0: {
+      return fail(41)
+    }
+    emit(700, P_V, 0, 0, -1, 0, 0, 8)
+    return 1
+  }
+  if m == 6101: {                                    # times n db v
+    if operand() == 0: {
+      return fail(42)
+    }
+    scr n = P_V
+    skip_sp()
+    rd_word()
+    if W_KEY != DB_KEY: {
+      return fail(43)
+    }
+    if operand() == 0: {
+      return fail(42)
+    }
+    emit(701, n, P_V, 0, -1, 0, 0, 8)
+    return 1
+  }
+  scr more = 1                                       # db / dw / dd / dq  a, b, c
+  while more == 1: {
+    skip_sp()
+    scr q = ch()
+    if ((q == 39) or (q == 34)) and (m == 6000): {                # 'text' / "text"
+      CP = CP + 1
+      while (ch() != q) and (ch() != 0) and (ch() != 10): {
+        emit(600, ch(), 0, 0, -1, 0, 0, 8)
+        CP = CP + 1
+      }
+      if ch() != q: {
+        return fail(46)
+      }
+      CP = CP + 1
+      skip_sp()
+      if ch() == 44: {
+        CP = CP + 1
+        continue
+      }
+      return 1
+    }
+    if operand() == 0: {
+      return fail(44)
+    }
+    if (P_T == 4) and (m >= 6002): {            # dd label / dq label
+      P_T = 2
+      P_V = ((label_id(P_NS, P_NN) + 1) * 4294967296) + 2147483648
+      IMM_L = 1
+    }
+    if P_T != 2: {
+      return fail(45)
+    }
+    emit(600 + (m - 6000), P_V, 0, 0, -1, 0, 0, 8)
+    IMM_L = 0
+    skip_sp()
+    if ch() == 44: {
+      CP = CP + 1
+    }
+    else: {
+      more = 0
+    }
+  }
+  return 1
+}
+
+# one line at the cursor
+function do_line(): {
+  IMM_L = 0
+  DISP_L = 0
+  skip_sp()
+  if at_end(): {
+    return 0
+  }
+  if rd_word() == 0: {
+    return fail(1)
+  }
+  skip_sp()
+  scr isdef = 0
+  if ch() == 61: {                                   # NAME = expr
+    isdef = 1
+    CP = CP + 1
+  }
+  elif kw_at(101, 113, 117) != 0: {                  # NAME equ expr
+    isdef = 1
+    CP = CP + 3
+  }
+  if isdef == 1: {
+    scr cid = label_id(W_S, W_N)
+    if expr() == 0: {
+      return 0
+    }
+    pokeq(SYM, cst_q(cid) + 4, 1)
+    pokeq(SYM, cst_q(cid) + 5, X_V)
+    return 0
+  }
+  if ch() == 58: {                                   # name:
+    CP = CP + 1
+    emit(500, label_id(W_S, W_N), 0, 0, -1, 0, 0, 8)
+    skip_sp()
+    if at_end(): {
+      return 0
+    }
+    if rd_word() == 0: {
+      return fail(1)
+    }
+  }
+  scr m = mn_key(W_KEY)
+  if m < 0: {
+    return fail(2)
+  }
+  instr(m)
+  skip_sp()
+  if (ERR == 0) and (at_end() == 0): {
+    return fail(3)
+  }
+  return 0
+}
+
+function ph_text(src, n, recs, sym): {
+  SRC = src
+  SN = n
+  CP = 0
+  RECS = recs
+  NREC = 0
+  SYM = sym
+  NLAB = 0
+  NENT = 0
+  LINE = 1
+  ERR = 0
+  ERRLINE = 0
+  scr i = 0
+  while i < 4096: {
+    pokeq(SYM, i, 0)
+    i = i + 1
+  }
+  while (CP < SN) and (ERR == 0): {
+    do_line()
+    while (CP < SN) and (peek(SRC, CP) != 10): {
+      CP = CP + 1
+    }
+    CP = CP + 1
+    LINE = LINE + 1
+  }
+  if ERR != 0: {
+    return -1
+  }
+  return NREC
+}

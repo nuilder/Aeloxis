@@ -1,0 +1,679 @@
+name: precise
+desc: the most accurate way to calculate: exact sums and dot products, rounding-error terms, fused multiply-add, distance in ulps
+hint: 0.1 + 0.2 is not 0.3 in IEEE double (1 ulp off), and small errors pile up. Here: f_sum / f_dot (as exact as 2x the precision, same speed as a plain loop), f_err_add / f_err_mul (the exact rounding error), f_fma, ulp_dist (compare calculated numbers), dd_* (double-double numbers, about 32 digits). x86-64 only
+doc f_sum(p, n)                       sum of n doubles stored 8 bytes apart at p, as if added with twice the precision (Ogita-Rump-Oishi Sum2); same speed as a plain loop. Finite numbers only (inf / nan give nan)
+doc f_dot(p, q, n)                    dot product of two arrays of n doubles, as if calculated with twice the precision (Dot2). Finite numbers only, |x| below 1e300
+doc f_err_add(a, b)                   the rounding error of a + b: (a + b) + f_err_add(a, b) is exactly the true sum (TwoSum)
+doc f_err_mul(a, b)                   the rounding error of a * b: a * b + f_err_mul(a, b) is exactly the true product (Dekker; |a|, |b| below 1e290)
+doc f_fma(a, b, c)                    a * b + c with ONE rounding (needs the FMA instruction: check cpu_has('fma') in:cpuinfo)
+doc ulp_dist(a, b)                      how many doubles lie between a and b (0 = equal, 1 = neighbours; stops at 9223372036854775807 when they are on opposite sides of zero and further apart than that). Use  ulp_dist(a, b) <= 4  instead of  a == b  for calculated numbers
+doc dd_set(r, x)                      r = a double-double number holding the double x. r points to 16 bytes (hi, lo) you own, e.g.  pub r = alloc(16)
+doc dd_add(r, p, q)                   r = p + q   (double-double, about 106 bits = 32 digits; r may be p or q)
+doc dd_sub(r, p, q)                   r = p - q
+doc dd_mul(r, p, q)                   r = p * q   (|p|, |q| below 1e290)
+doc dd_neg(r, p)                      r = -p
+doc dd_div(r, p, q, t)                r = p / q   (t = 48 bytes of scratch you own, nothing to set up)
+doc fx_from(n)  fx_from_f(x: f)  f_fromfx(a)   whole number / double -> fixed decimal (1.0 = 1000000000), and back to double
+doc fx_add(a, b) fx_sub(a, b) fx_mul(a, b) fx_div(a, b)   exact decimal math, 9 digits, rounded half away from zero
+doc fx_int(a)  fx_frac(a)             whole part (toward zero) / digits after the point (0..999999999, no sign)
+doc               fixed decimals: error, overflow or divide by zero returns 0x8000000000000000 (lowest int64) - check for it
+doc dd_hi(p)                          the leading double of p (this is p rounded to a normal double)
+doc dd_lo(p)                          the rest of p (the error the leading double leaves out)
+# ---------------------------------------------------------------------------------------------------
+# precise - เขียนด้วย Aeloxislibc (.axl) : axlib แปลเป็น fasm -> เข้ารหัส -> inc/precise.bin
+# ค่าคงที่ 0x41A0000002000000 = 134217729.0 (2^27 + 1) = ตัวแบ่งของ Dekker
+
+fn f_sum(p, n)
+  f64 s, c, x, t, z, u
+  s = 0
+  c = 0
+  while n > 0
+    x = f64[p]
+    t = s
+    s += x
+    z = s
+    z -= t
+    u = s
+    u -= z
+    t -= u
+    x -= z
+    t += x
+    c += t
+    p += 8
+    n -= 1
+  end
+  s += c
+  return s
+end
+
+fn f_dot(p, q, n)
+  f64 s, c, a, b, pr, ah, bh, e
+  int k
+  s = 0
+  c = 0
+  if n > 0
+    asm mov r11, 0x41A0000002000000
+    asm push r11
+    asm mov r9, rsp
+    while n > 0
+      a = f64[p]
+      b = f64[q]
+      pr = a
+      pr *= b
+      ah = a
+      ah *= f64[k]
+      bh = ah
+      bh -= a
+      ah -= bh
+      a -= ah
+      bh = b
+      bh *= f64[k]
+      e = bh
+      e -= b
+      bh -= e
+      b -= bh
+      e = ah
+      e *= bh
+      e -= pr
+      ah *= b
+      e += ah
+      bh *= a
+      e += bh
+      a *= b
+      e += a
+      a = s
+      s += pr
+      b = s
+      b -= a
+      ah = s
+      ah -= b
+      a -= ah
+      pr -= b
+      a += pr
+      c += a
+      c += e
+      p += 8
+      q += 8
+      n -= 1
+    end
+    asm add rsp, 8
+  end
+  s += c
+  return s
+end
+
+fn f_err_add(a: f, b: f)
+  f64 s, z, t
+  s = a
+  s += b
+  z = s
+  z -= a
+  t = s
+  t -= z
+  a -= t
+  b -= z
+  a += b
+  return a
+end
+
+fn f_err_mul(a: f, b: f)
+  f64 pr, ah, bh, e, cc
+  cc = bits(0x41A0000002000000)
+  pr = a
+  pr *= b
+  ah = a
+  ah *= cc
+  bh = ah
+  bh -= a
+  ah -= bh
+  a -= ah
+  bh = b
+  bh *= cc
+  e = bh
+  e -= b
+  bh -= e
+  b -= bh
+  e = ah
+  e *= bh
+  e -= pr
+  ah *= b
+  e += ah
+  bh *= a
+  e += bh
+  a *= b
+  e += a
+  return e
+end
+
+fn f_fma(a: f, b: f, c: f)
+  asm vfmadd213sd xmm0, xmm1, xmm2
+  return a
+end
+
+fn ulp_dist(a, b)
+  reg m = r8
+  int t
+  m = 0x7FFFFFFFFFFFFFFF
+  t = a
+  t >>>= 63
+  t &= m
+  a ^= t
+  t = b
+  t >>>= 63
+  t &= m
+  b ^= t
+  a -= b
+  asm jo .sat
+  t = a
+  t >>>= 63
+  a ^= t
+  a -= t
+  if a >= 0
+    return a
+  end
+  asm .sat:
+  a = 0x7FFFFFFFFFFFFFFF
+  return a
+end
+
+# ---- double-double : เลข 2 ตัว (hi, lo) ใน 16 ไบต์ ; hi + lo คือค่าจริง, |lo| <= ulp(hi)/2 ----
+fn dd_set(r, x)
+  int z
+  z = 0
+  [r] = x
+  [r+8] = z
+end
+
+fn dd_hi(p)
+  int a
+  a = [p]
+  return a
+end
+
+fn dd_lo(p)
+  int a
+  a = [p+8]
+  return a
+end
+
+fn dd_neg(r, p)
+  f64 a, b, m
+  m = bits(0x8000000000000000)
+  a = f64[p]
+  b = f64[p+8]
+  a ^= m
+  b ^= m
+  f64[r] = a
+  f64[r+8] = b
+end
+
+fn dd_add(r, p, q)
+  f64 a, b, s, e, z, t, u, v
+  a = f64[p]
+  b = f64[q]
+  s = a
+  s += b
+  z = s
+  z -= a
+  t = s
+  t -= z
+  u = a
+  u -= t
+  v = b
+  v -= z
+  u += v
+  e = u
+  a = f64[p+8]
+  b = f64[q+8]
+  z = a
+  z += b
+  t = z
+  t -= a
+  u = z
+  u -= t
+  a -= u
+  b -= t
+  a += b
+  e += z
+  z = s
+  z += e
+  t = z
+  t -= s
+  e -= t
+  s = z
+  e += a
+  z = s
+  z += e
+  t = z
+  t -= s
+  e -= t
+  s = z
+  f64[r] = s
+  f64[r+8] = e
+end
+
+fn dd_sub(r, p, q)
+  f64 a, b, s, e, z, t, u, v
+  a = f64[p]
+  b = f64[q]
+  v = bits(0x8000000000000000)
+  b ^= v
+  s = a
+  s += b
+  z = s
+  z -= a
+  t = s
+  t -= z
+  u = a
+  u -= t
+  v = b
+  v -= z
+  u += v
+  e = u
+  a = f64[p+8]
+  b = f64[q+8]
+  v = bits(0x8000000000000000)
+  b ^= v
+  z = a
+  z += b
+  t = z
+  t -= a
+  u = z
+  u -= t
+  a -= u
+  b -= t
+  a += b
+  e += z
+  z = s
+  z += e
+  t = z
+  t -= s
+  e -= t
+  s = z
+  e += a
+  z = s
+  z += e
+  t = z
+  t -= s
+  e -= t
+  s = z
+  f64[r] = s
+  f64[r+8] = e
+end
+
+fn dd_mul(r, p, q)
+  f64 a, b, cr, pr, ah, bh, e, cc
+  a = f64[p]
+  b = f64[q]
+  cr = a
+  cr *= f64[q+8]
+  e = b
+  e *= f64[p+8]
+  cr += e
+  cc = bits(0x41A0000002000000)
+  pr = a
+  pr *= b
+  ah = a
+  ah *= cc
+  bh = ah
+  bh -= a
+  ah -= bh
+  a -= ah
+  bh = b
+  bh *= cc
+  e = bh
+  e -= b
+  bh -= e
+  b -= bh
+  e = ah
+  e *= bh
+  e -= pr
+  ah *= b
+  e += ah
+  bh *= a
+  e += bh
+  a *= b
+  e += a
+  e += cr
+  a = pr
+  a += e
+  b = a
+  b -= pr
+  e -= b
+  f64[r] = a
+  f64[r+8] = e
+end
+
+# dd_div(r, p, q, t) : r = p / q   t = 48 ไบต์ที่ให้ยืมใช้เป็นที่พักค่า (ไม่ต้องตั้งค่า)
+# แบ่งยาว 3 รอบ (เหมือนหารเลขด้วยมือ) : q1 = hi/hi, เศษ = p - q1*q, q2 = เศษ/hi, ... ; เศษแต่ละรอบคำนวณแม่นด้วย two_prod
+fn dd_div(r, p, q, t)
+  f64 v1, v2, v3, v4, v5, v6, v7, v8
+  v1 = f64[p]
+  f64[t] = v1
+  v2 = f64[p+8]
+  f64[t+8] = v2
+  v2 = f64[q]
+  v1 /= v2
+  f64[t+32] = v1
+  v1 = f64[t+32]
+  v2 = f64[q]
+  v3 = v1
+  v3 *= f64[q+8]
+  v8 = bits(0x41A0000002000000)
+  v4 = v1
+  v4 *= v2
+  v5 = v1
+  v5 *= v8
+  v6 = v5
+  v6 -= v1
+  v5 -= v6
+  v1 -= v5
+  v6 = v2
+  v6 *= v8
+  v7 = v6
+  v7 -= v2
+  v6 -= v7
+  v2 -= v6
+  v7 = v5
+  v7 *= v6
+  v7 -= v4
+  v5 *= v2
+  v7 += v5
+  v6 *= v1
+  v7 += v6
+  v1 *= v2
+  v7 += v1
+  v7 += v3
+  v1 = v4
+  v1 += v7
+  v2 = v1
+  v2 -= v4
+  v7 -= v2
+  f64[t+16] = v1
+  f64[t+24] = v7
+  v1 = f64[t]
+  v2 = f64[t+16]
+  v8 = bits(0x8000000000000000)
+  v2 ^= v8
+  v3 = v1
+  v3 += v2
+  v5 = v3
+  v5 -= v1
+  v6 = v3
+  v6 -= v5
+  v7 = v1
+  v7 -= v6
+  v8 = v2
+  v8 -= v5
+  v7 += v8
+  v4 = v7
+  v1 = f64[t+8]
+  v2 = f64[t+24]
+  v8 = bits(0x8000000000000000)
+  v2 ^= v8
+  v5 = v1
+  v5 += v2
+  v6 = v5
+  v6 -= v1
+  v7 = v5
+  v7 -= v6
+  v1 -= v7
+  v2 -= v6
+  v1 += v2
+  v4 += v5
+  v5 = v3
+  v5 += v4
+  v6 = v5
+  v6 -= v3
+  v4 -= v6
+  v3 = v5
+  v4 += v1
+  v5 = v3
+  v5 += v4
+  v6 = v5
+  v6 -= v3
+  v4 -= v6
+  v3 = v5
+  f64[t] = v3
+  f64[t+8] = v4
+  v1 = f64[t]
+  v2 = f64[q]
+  v1 /= v2
+  f64[t+40] = v1
+  v1 = f64[t+40]
+  v2 = f64[q]
+  v3 = v1
+  v3 *= f64[q+8]
+  v8 = bits(0x41A0000002000000)
+  v4 = v1
+  v4 *= v2
+  v5 = v1
+  v5 *= v8
+  v6 = v5
+  v6 -= v1
+  v5 -= v6
+  v1 -= v5
+  v6 = v2
+  v6 *= v8
+  v7 = v6
+  v7 -= v2
+  v6 -= v7
+  v2 -= v6
+  v7 = v5
+  v7 *= v6
+  v7 -= v4
+  v5 *= v2
+  v7 += v5
+  v6 *= v1
+  v7 += v6
+  v1 *= v2
+  v7 += v1
+  v7 += v3
+  v1 = v4
+  v1 += v7
+  v2 = v1
+  v2 -= v4
+  v7 -= v2
+  f64[t+16] = v1
+  f64[t+24] = v7
+  v1 = f64[t]
+  v2 = f64[t+16]
+  v8 = bits(0x8000000000000000)
+  v2 ^= v8
+  v3 = v1
+  v3 += v2
+  v5 = v3
+  v5 -= v1
+  v6 = v3
+  v6 -= v5
+  v7 = v1
+  v7 -= v6
+  v8 = v2
+  v8 -= v5
+  v7 += v8
+  v4 = v7
+  v1 = f64[t+8]
+  v2 = f64[t+24]
+  v8 = bits(0x8000000000000000)
+  v2 ^= v8
+  v5 = v1
+  v5 += v2
+  v6 = v5
+  v6 -= v1
+  v7 = v5
+  v7 -= v6
+  v1 -= v7
+  v2 -= v6
+  v1 += v2
+  v4 += v5
+  v5 = v3
+  v5 += v4
+  v6 = v5
+  v6 -= v3
+  v4 -= v6
+  v3 = v5
+  v4 += v1
+  v5 = v3
+  v5 += v4
+  v6 = v5
+  v6 -= v3
+  v4 -= v6
+  v3 = v5
+  f64[t] = v3
+  f64[t+8] = v4
+  v1 = f64[t]
+  v2 = f64[q]
+  v1 /= v2
+  v3 = f64[t+32]
+  v4 = f64[t+40]
+  v5 = v3
+  v5 += v4
+  v6 = v5
+  v6 -= v3
+  v4 -= v6
+  v4 += v1
+  v6 = v5
+  v6 += v4
+  v7 = v6
+  v7 -= v5
+  v4 -= v7
+  f64[r] = v6
+  f64[r+8] = v4
+end
+
+# ---- fx_* : ทศนิยมคงที่ 9 หลัก (เลข int64 ที่ 1.0 = 1000000000) : 0.1 + 0.2 = 0.3 เป๊ะ ไม่มีเศษแบบ double ----
+# ผิดพลาด/ล้น/หารศูนย์ = ได้ค่า 0x8000000000000000 (ค่าต่ำสุดของ int64 ใช้เป็นสัญญาณ) ; ปัดครึ่งออกจากศูนย์
+fn fx_from(n)
+  asm mov rcx, 1000000000
+  asm imul rcx
+  asm mov r8, rdx
+  asm sar r8, 63
+  asm cmp r8, rax
+  asm .ovf_chk:
+  asm mov r11, rax
+  asm sar r11, 63
+  asm cmp rdx, r11
+  asm jne .bad
+  asm jmp .ok
+  asm .bad:
+  asm mov rax, 0x8000000000000000
+  asm .ok:
+end
+
+# ---- fx_* : ทศนิยมคงที่ 9 หลัก = เลข int64 ที่ 1.0 เก็บเป็น 1000000000  (0.1 + 0.2 = 0.3 เป๊ะ ไม่มีเศษแบบ double) ----
+# ผิดพลาด (ล้น, หารศูนย์) = ได้ 0x8000000000000000 (int64 ต่ำสุด ใช้เป็นสัญญาณ) ; ปัดครึ่งออกจากศูนย์ ; บวกลบธรรมดาใช้ + - ได้เลย
+fn fx_from(n)
+  asm mov rcx, 1000000000
+  asm imul rcx
+  asm mov r11, rax
+  asm sar r11, 63
+  asm cmp rdx, r11
+  asm mov r8, 0x8000000000000000
+  asm cmovne rax, r8
+end
+
+fn fx_add(a, b)
+  asm add rax, rcx
+  asm mov r11, 0x8000000000000000
+  asm cmovo rax, r11
+end
+
+fn fx_sub(a, b)
+  asm sub rax, rcx
+  asm mov r11, 0x8000000000000000
+  asm cmovo rax, r11
+end
+
+fn fx_mul(a, b)
+  asm imul rcx
+  asm mov r8, rdx
+  asm sar r8, 63
+  asm mov r11, 500000000
+  asm xor r11, r8
+  asm sub r11, r8
+  asm add rax, r11
+  asm adc rdx, r8
+  asm mov rcx, 1000000000
+  asm lea r11, [rdx+500000000]
+  asm cmp r11, rcx
+  asm setae r8b
+  asm mov r11d, 0
+  asm cmovae rdx, r11
+  asm cmovae rax, r11
+  asm idiv rcx
+  asm test r8b, r8b
+  asm mov r11, 0x8000000000000000
+  asm cmovnz rax, r11
+end
+
+fn fx_div(a, b)
+  asm test rcx, rcx
+  asm setz r10b
+  asm mov r11d, 1
+  asm cmovz rcx, r11
+  asm mov r8, 1000000000
+  asm imul r8
+  asm mov r11, rcx
+  asm mov r8, r11
+  asm sar r8, 63
+  asm xor r11, r8
+  asm sub r11, r8
+  asm shr r11, 1
+  asm mov r8, rdx
+  asm sar r8, 63
+  asm xor r11, r8
+  asm sub r11, r8
+  asm add rax, r11
+  asm adc rdx, r8
+  asm mov r11, rcx
+  asm mov r8, r11
+  asm sar r8, 63
+  asm xor r11, r8
+  asm sub r11, r8
+  asm shr r11, 1
+  asm lea r8, [rdx+r11]
+  asm add r11, r11
+  asm cmp r8, r11
+  asm setae r8b
+  asm or r8b, r10b
+  asm test r8b, r8b
+  asm mov r11d, 0
+  asm cmovnz rdx, r11
+  asm cmovnz rax, r11
+  asm idiv rcx
+  asm test r8b, r8b
+  asm mov r11, 0x8000000000000000
+  asm cmovnz rax, r11
+end
+
+fn fx_int(a)
+  asm cqo
+  asm mov rcx, 1000000000
+  asm idiv rcx
+end
+
+fn fx_frac(a)
+  asm cqo
+  asm mov rcx, 1000000000
+  asm idiv rcx
+  asm mov rax, rdx
+  asm mov r11, rax
+  asm sar r11, 63
+  asm xor rax, r11
+  asm sub rax, r11
+end
+
+fn fx_from_f(a: f)
+  asm mov r11, 0x41CDCD6500000000
+  asm movq xmm1, r11
+  asm mulsd xmm0, xmm1
+  asm cvtsd2si rax, xmm0
+end
+
+fn f_fromfx(a)
+  asm cvtsi2sd xmm0, rax
+  asm mov r11, 0x41CDCD6500000000
+  asm movq xmm1, r11
+  asm divsd xmm0, xmm1
+  asm movq rax, xmm0
+end

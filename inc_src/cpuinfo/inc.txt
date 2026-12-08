@@ -1,0 +1,125 @@
+name: cpuinfo
+desc: ask the CPU what it can do (cpuid), so a program can pick the fast instruction or a safe fallback
+hint: cpu_has('popcnt') is 1 when this CPU has that feature, else 0. AVX / AVX2 / FMA / AVX512 also check that the operating system turned the vector registers on
+doc cpu_has('name')   1 if the CPU supports it (sse2 sse3 ssse3 sse41 sse42 popcnt aes pclmul fma avx avx2 avx512f bmi1 bmi2 lzcnt adx sha rdrand rdseed), else 0
+doc cpu_vendor()     first 4 letters of the CPU maker as a number (little endian), e.g. 0x756e6547 = "Genu" (Intel)
+doc cpu_family()     CPU family number
+doc cpu_model()      CPU model number
+cmd cpu_has 1 none
+  push rbx
+  mov r9d, eax
+  mov r10d, eax
+  shr r10d, 8
+  and r10d, 15
+  xor eax, eax
+  cmp r10d, 2
+  jne @f
+  mov eax, 80000000h
+  @@:
+  cpuid
+  mov r11d, 1
+  cmp r10d, 1
+  jne @f
+  mov r11d, 7
+  @@:
+  cmp r10d, 2
+  jne @f
+  mov r11d, 80000001h
+  @@:
+  cmp eax, r11d
+  jb .no
+  mov eax, r11d
+  xor ecx, ecx
+  cpuid
+  mov eax, r9d
+  shr eax, 5
+  and eax, 3
+  mov r8d, ecx
+  cmp eax, 1
+  cmove r8d, ebx
+  cmp eax, 3
+  cmove r8d, edx
+  mov ecx, r9d
+  and ecx, 31
+  bt r8d, ecx
+  jnc .no
+  test r9d, 10000h
+  jnz .os1
+  test r9d, 20000h
+  jnz .os2
+  jmp .yes
+  .os1:
+  mov r11d, 6
+  jmp .os
+  .os2:
+  mov r11d, 0E6h
+  .os:
+  mov eax, 1
+  cpuid
+  bt ecx, 27
+  jnc .no
+  xor ecx, ecx
+  xgetbv
+  and eax, r11d
+  cmp eax, r11d
+  jne .no
+  .yes:
+  mov eax, 1
+  jmp .out
+  .no:
+  xor eax, eax
+  .out:
+  pop rbx
+cmd cpu_vendor 0 none
+  push rbx
+  xor eax, eax
+  cpuid
+  mov eax, ebx
+  pop rbx
+cmd cpu_family 0 none
+  push rbx
+  mov eax, 1
+  cpuid
+  mov ecx, eax
+  shr ecx, 8
+  and ecx, 15
+  mov edx, eax
+  shr edx, 20
+  and edx, 255
+  cmp ecx, 15
+  mov eax, 0
+  cmove eax, edx
+  add eax, ecx
+  pop rbx
+cmd cpu_model 0 none
+  push rbx
+  mov eax, 1
+  cpuid
+  mov ecx, eax
+  shr ecx, 4
+  and ecx, 15
+  mov edx, eax
+  shr edx, 12
+  and edx, 0F0h
+  mov eax, ecx
+  or eax, edx
+  pop rbx
+opt cpu_has sse3 64
+opt cpu_has ssse3 73
+opt cpu_has fma 65612
+opt cpu_has sse41 83
+opt cpu_has sse42 84
+opt cpu_has popcnt 87
+opt cpu_has aes 89
+opt cpu_has avx 65628
+opt cpu_has rdrand 94
+opt cpu_has pclmul 65
+opt cpu_has sse2 122
+opt cpu_has bmi1 291
+opt cpu_has avx2 65829
+opt cpu_has bmi2 296
+opt cpu_has avx512f 131376
+opt cpu_has rdseed 306
+opt cpu_has adx 307
+opt cpu_has sha 317
+opt cpu_has lzcnt 581

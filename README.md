@@ -19,8 +19,7 @@ Speed example (measured on one machine, no comparison with other languages is cl
 
 Note: the assembling step is still done by fasmg today. Photon, our own assembler, is in progress and not part of 1.0. Parallel work in 1.0: `hardware:cpu:core:do.all { }` ; `thread:` blocks are planned for 1.1.
 
-This repository contains the **binary release only** (compiler, IDE, setup,
-packages, docs, examples). The source code is not published.
+**Aeloxis is open source (Apache-2.0).** This repository has the full source (compiler, IDE, setup, packages, tests) and the ready-made release.
 
 ## Download
 
@@ -45,8 +44,24 @@ Windows: run `aeloxis-setup.exe`, or use `aeloxis\build.bat file.axis exe`.
 
 See `docs/` and `examples/` for the language.
 
+## Build from source
+
+    export INCLUDE=$PWD/tc/include
+    tc/fasmg.x64 src/main.asm aeloxisc            # the compiler (Linux)
+    tc/fasmg.x64 -i OS=1 src/main.asm aeloxisc.exe  # the compiler (Windows)
+    sh tools/mkbin.sh                              # the packages inc/*.bin from inc_src/
+    sh test/run_all.sh                             # all tests (python3, gcc and clang needed for some)
+    sh tools/release.sh                            # IDE + setup + payload (clang, lld-link)
+
+Layout: `src/` compiler (fasm2) | `c/` IDE and setup (C) | `inc_src/` package sources | `test/` tests | `tools/` generators |
+`photon/` our own assembler (in progress, not used yet) | `tc/` fasmg and fasm2 includes (third party) | `aeloxis/`, `aeloxiside/` the release files.
+
+## Contributing
+
+Issues and pull requests are welcome. Please run `sh test/run_all.sh` first (the known failure is `ir_equiv_test`, a stale baseline). See [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## License
 
-Free to use and to compile programs with. You may not modify it, fork it,
-build on it, reverse engineer it, or remove the credit without written
-permission. Output of your own programs is yours. Full text: [LICENSE](LICENSE).
+[Apache License 2.0](LICENSE). You may use, modify and redistribute it, including commercially, as long as you keep the copyright notice, the
+[NOTICE](NOTICE) file and the license text, and say what you changed. fasmg/fasm2 in `tc/` belong to Tomasz Grysztar and keep their own terms.
+Programs you compile with Aeloxis are yours.

@@ -1,0 +1,9 @@
+Aeloxis
+Copyright 2026 nuilder
+
+This product includes software developed by nuilder (https://github.com/nuilder/aeloxis).
+If you redistribute Aeloxis or a work based on it, keep this NOTICE file and the LICENSE.
+
+Third-party software (not covered by the license above; each keeps its own terms):
+  fasmg / fasm2 (tc/, aeloxis/fasmg.exe, aeloxis/linux/fasmg, aeloxis/include)
+  Copyright Tomasz Grysztar - https://flatassembler.net

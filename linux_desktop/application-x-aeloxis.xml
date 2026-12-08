@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="text/x-aeloxis">
+    <comment>Aeloxis source file</comment>
+    <comment xml:lang="th">ไฟล์ซอร์สของ Aeloxis</comment>
+    <icon name="aeloxis"/>
+    <generic-icon name="aeloxis"/>
+    <glob pattern="*.axis"/>
+  </mime-type>
+  <mime-type type="text/x-aeloxislibc">
+    <comment>Aeloxislibc library source</comment>
+    <icon name="aeloxislibc"/>
+    <generic-icon name="aeloxislibc"/>
+    <glob pattern="*.axl"/>
+  </mime-type>
+</mime-info>

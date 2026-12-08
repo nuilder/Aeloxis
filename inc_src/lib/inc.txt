@@ -1,0 +1,4 @@
+name: lib
+kind: lib
+desc: library for any language that can load a .dll / .so
+hint: library for any language that can load a .dll / .so (same as in:py)

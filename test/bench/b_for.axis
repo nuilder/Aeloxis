@@ -1,0 +1,11 @@
+in:os
+in:time
+pub t0 = now_ms()
+pub s = 0
+for (i:0,19999,i++): {
+  for (j:0,19999,j++): {
+    s = s + band(i * j, 255)
+  }
+}
+print(s)
+print(now_ms() - t0)

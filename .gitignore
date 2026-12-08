@@ -1,0 +1,7 @@
+c/out/
+*.o
+__pycache__/
+/aeloxisc
+/aeloxisc.exe
+/photon/photon
+/tools/axlib

@@ -1,0 +1,1191 @@
+name: opencl
+desc: send work to the GPU in its own language (OpenCL C): compile a kernel from text, copy data, run it
+hint: the program contains OpenCL C kernel source as text; cl_* commands hand it to the graphics driver (OpenCL). Windows .exe: cl_open loads OpenCL.dll. Elsewhere: Python (ctypes) loads libOpenCL and gives the function addresses to cl_bind
+doc cl_open(g)                        [Windows .exe] load OpenCL.dll and find its functions. g = 256 bytes of memory (alloc(256)). 0 = ok, -1 = no OpenCL.dll, -2 = a function is missing
+doc cl_bind(g, table)                 use your own function addresses: table = raw address of 13 qwords (clGetPlatformIDs clGetDeviceIDs clCreateContext clCreateCommandQueue clCreateProgramWithSource clBuildProgram clCreateKernel clCreateBuffer clEnqueueWriteBuffer clEnqueueReadBuffer clSetKernelArg clEnqueueNDRangeKernel clFinish)
+doc cl_start(g)                       pick the first GPU (else any device), make a context and a command queue. 0 = ok, else the OpenCL error (-1001 = no OpenCL platform installed)
+doc cl_program(g, src)                compile OpenCL C source text src. 0 = ok, else the OpenCL error (-11 = build failed)
+doc cl_kernel(g, name)                kernel handle for the function  name  in the program (0 = not found)
+doc cl_buffer(g, size)                GPU memory block of size bytes: handle (0 = failed)
+doc cl_write(g, buf, host, n)         copy n bytes from the raw address host into the GPU buffer buf. 0 = ok
+doc cl_read(g, buf, host, n)          copy n bytes from the GPU buffer buf to the raw address host. 0 = ok
+doc cl_arg(g, k, i, v)                kernel k, argument i = v (an 8-byte value: a buffer handle or a long)
+doc cl_arg32(g, k, i, v)              kernel k, argument i = v (a 4-byte int / float bits)
+doc cl_run(g, k, n)                   run kernel k on n work-items and wait until it finishes. 0 = ok
+cmd cl_bind 2 none
+  cld
+  mov rdi, rax
+  mov rsi, rcx
+  mov ecx, 13
+  rep movsq
+  xor eax, eax
+cmd cl_open 1 none
+  if ~ definite _cl_invoke
+    jmp _cl_invoke_skip
+  _cl_invoke:
+    if TARGET = 1 | definite FFI_MS
+      push rbp
+      mov rbp, rsp
+      push rbx
+      mov r10, rax
+      mov rbx, rsi
+      mov r11d, ecx
+      and rsp, -16
+      xor eax, eax
+      cmp r11d, 4
+      jbe _cl_inv_a
+      lea eax, [r11*8-32+15]
+      and eax, -16
+    _cl_inv_a:
+      add eax, 32
+      sub rsp, rax
+      mov ecx, 4
+    _cl_inv_b:
+      cmp ecx, r11d
+      jae _cl_inv_c
+      mov rax, [rbx+rcx*8]
+      mov [rsp+rcx*8], rax
+      inc ecx
+      jmp _cl_inv_b
+    _cl_inv_c:
+      mov rcx, [rbx]
+      mov rdx, [rbx+8]
+      mov r8, [rbx+16]
+      mov r9, [rbx+24]
+      call r10
+      lea rsp, [rbp-8]
+      pop rbx
+      pop rbp
+      ret
+    else
+      push rbp
+      mov rbp, rsp
+      push rbx
+      push r12
+      mov r10, rax
+      mov rbx, rsi
+      mov r12d, ecx
+      and rsp, -16
+      cmp r12d, 6
+      jbe _cl_inv_e
+      mov ecx, r12d
+      sub ecx, 6
+      test cl, 1
+      jz _cl_inv_d
+      sub rsp, 8
+    _cl_inv_d:
+      mov ecx, r12d
+    _cl_inv_l:
+      dec ecx
+      push qword [rbx+rcx*8]
+      cmp ecx, 6
+      ja _cl_inv_l
+    _cl_inv_e:
+      mov rdi, [rbx]
+      mov rsi, [rbx+8]
+      mov rdx, [rbx+16]
+      mov rcx, [rbx+24]
+      mov r8, [rbx+32]
+      mov r9, [rbx+40]
+      xor eax, eax
+      call r10
+      lea rsp, [rbp-16]
+      pop r12
+      pop rbx
+      pop rbp
+      ret
+    end if
+  _cl_invoke_skip:
+  end if
+  if TARGET <> 1 & ~ definite FFI_TESTOPEN
+    err 'cl_open loads OpenCL.dll, so it only works in a Windows .exe (use cl_bind with function addresses on other systems)'
+  end if
+  push rbx
+  push r12
+  sub rsp, 128
+  mov rbx, rax
+  call @f
+  db 'OpenCL.dll',0,'clGetPlatformIDs',0,'clGetDeviceIDs',0,'clCreateContext',0,'clCreateCommandQueue',0,'clCreateProgramWithSource',0,'clBuildProgram',0,'clCreateKernel',0,'clCreateBuffer',0,'clEnqueueWriteBuffer',0,'clEnqueueReadBuffer',0,'clSetKernelArg',0,'clEnqueueNDRangeKernel',0,'clFinish',0
+  @@:
+  pop rax
+  mov [rsp+96], rax
+  mov [rsp+0], rax
+  mov rax, [LoadLibraryA]
+  mov rsi, rsp
+  mov ecx, 1
+  call _cl_invoke
+  test rax, rax
+  jnz @f
+  mov rax, -1
+  jmp _cl_open_done
+  @@:
+  mov r12, rax
+  mov qword [rsp+104], 0
+  _cl_open_next:
+  mov rsi, [rsp+96]
+  @@:
+  cmp byte [rsi], 0
+  je @f
+  inc rsi
+  jmp @b
+  @@:
+  inc rsi
+  mov [rsp+96], rsi
+  mov [rsp+0], r12
+  mov [rsp+8], rsi
+  mov rax, [GetProcAddress]
+  mov rsi, rsp
+  mov ecx, 2
+  call _cl_invoke
+  test rax, rax
+  jnz @f
+  mov rax, -2
+  jmp _cl_open_done
+  @@:
+  mov rcx, [rsp+104]
+  mov [rbx+rcx*8], rax
+  inc rcx
+  mov [rsp+104], rcx
+  cmp rcx, 13
+  jb _cl_open_next
+  xor eax, eax
+  _cl_open_done:
+  add rsp, 128
+  pop r12
+  pop rbx
+cmd cl_start 1 none
+  if ~ definite _cl_invoke
+    jmp _cl_invoke_skip
+  _cl_invoke:
+    if TARGET = 1 | definite FFI_MS
+      push rbp
+      mov rbp, rsp
+      push rbx
+      mov r10, rax
+      mov rbx, rsi
+      mov r11d, ecx
+      and rsp, -16
+      xor eax, eax
+      cmp r11d, 4
+      jbe _cl_inv_a
+      lea eax, [r11*8-32+15]
+      and eax, -16
+    _cl_inv_a:
+      add eax, 32
+      sub rsp, rax
+      mov ecx, 4
+    _cl_inv_b:
+      cmp ecx, r11d
+      jae _cl_inv_c
+      mov rax, [rbx+rcx*8]
+      mov [rsp+rcx*8], rax
+      inc ecx
+      jmp _cl_inv_b
+    _cl_inv_c:
+      mov rcx, [rbx]
+      mov rdx, [rbx+8]
+      mov r8, [rbx+16]
+      mov r9, [rbx+24]
+      call r10
+      lea rsp, [rbp-8]
+      pop rbx
+      pop rbp
+      ret
+    else
+      push rbp
+      mov rbp, rsp
+      push rbx
+      push r12
+      mov r10, rax
+      mov rbx, rsi
+      mov r12d, ecx
+      and rsp, -16
+      cmp r12d, 6
+      jbe _cl_inv_e
+      mov ecx, r12d
+      sub ecx, 6
+      test cl, 1
+      jz _cl_inv_d
+      sub rsp, 8
+    _cl_inv_d:
+      mov ecx, r12d
+    _cl_inv_l:
+      dec ecx
+      push qword [rbx+rcx*8]
+      cmp ecx, 6
+      ja _cl_inv_l
+    _cl_inv_e:
+      mov rdi, [rbx]
+      mov rsi, [rbx+8]
+      mov rdx, [rbx+16]
+      mov rcx, [rbx+24]
+      mov r8, [rbx+32]
+      mov r9, [rbx+40]
+      xor eax, eax
+      call r10
+      lea rsp, [rbp-16]
+      pop r12
+      pop rbx
+      pop rbp
+      ret
+    end if
+  _cl_invoke_skip:
+  end if
+  push rbx
+  push r12
+  sub rsp, 128
+  mov rbx, rax
+  mov [rsp+96], rcx
+  mov [rsp+104], rdx
+  mov [rsp+112], r8
+  mov qword [rbx+128], 0
+  mov qword [rbx+136], 0
+  mov qword [rsp+64], 0
+  mov qword [rsp+0], 1
+  lea rax, [rbx+128]
+  mov [rsp+8], rax
+  mov qword [rsp+16], 0
+  mov rax, [rbx+0]
+  mov rsi, rsp
+  mov ecx, 3
+  call _cl_invoke
+  movsxd rax, eax
+  test rax, rax
+  jnz _cl_start_done
+  cmp qword [rbx+128], 0
+  jne @f
+  mov rax, -1001
+  jmp _cl_start_done
+  @@:
+  mov rax, [rbx+128]
+  mov [rsp+0], rax
+  mov qword [rsp+8], 4
+  mov qword [rsp+16], 1
+  lea rax, [rbx+136]
+  mov [rsp+24], rax
+  mov qword [rsp+32], 0
+  mov rax, [rbx+8]
+  mov rsi, rsp
+  mov ecx, 5
+  call _cl_invoke
+  movsxd rax, eax
+  test rax, rax
+  jz @f
+  mov rax, [rbx+128]
+  mov [rsp+0], rax
+  mov rax, 0FFFFFFFFh
+  mov [rsp+8], rax
+  mov qword [rsp+16], 1
+  lea rax, [rbx+136]
+  mov [rsp+24], rax
+  mov qword [rsp+32], 0
+  mov rax, [rbx+8]
+  mov rsi, rsp
+  mov ecx, 5
+  call _cl_invoke
+  movsxd rax, eax
+  test rax, rax
+  jnz _cl_start_done
+  @@:
+  cmp qword [rbx+136], 0
+  jne @f
+  mov rax, -1
+  jmp _cl_start_done
+  @@:
+  mov qword [rsp+0], 0
+  mov qword [rsp+8], 1
+  lea rax, [rbx+136]
+  mov [rsp+16], rax
+  mov qword [rsp+24], 0
+  mov qword [rsp+32], 0
+  lea rax, [rsp+64]
+  mov [rsp+40], rax
+  mov rax, [rbx+16]
+  mov rsi, rsp
+  mov ecx, 6
+  call _cl_invoke
+  mov [rbx+144], rax
+  test rax, rax
+  jnz @f
+  movsxd rax, dword [rsp+64]
+  test rax, rax
+  jnz _cl_start_done
+  mov rax, -1
+  jmp _cl_start_done
+  @@:
+  mov rax, [rbx+144]
+  mov [rsp+0], rax
+  mov rax, [rbx+136]
+  mov [rsp+8], rax
+  mov qword [rsp+16], 0
+  lea rax, [rsp+64]
+  mov [rsp+24], rax
+  mov rax, [rbx+24]
+  mov rsi, rsp
+  mov ecx, 4
+  call _cl_invoke
+  mov [rbx+152], rax
+  test rax, rax
+  jnz @f
+  movsxd rax, dword [rsp+64]
+  test rax, rax
+  jnz _cl_start_done
+  mov rax, -1
+  jmp _cl_start_done
+  @@:
+  xor eax, eax
+  _cl_start_done:
+  add rsp, 128
+  pop r12
+  pop rbx
+cmd cl_program 2 none
+  if ~ definite _cl_invoke
+    jmp _cl_invoke_skip
+  _cl_invoke:
+    if TARGET = 1 | definite FFI_MS
+      push rbp
+      mov rbp, rsp
+      push rbx
+      mov r10, rax
+      mov rbx, rsi
+      mov r11d, ecx
+      and rsp, -16
+      xor eax, eax
+      cmp r11d, 4
+      jbe _cl_inv_a
+      lea eax, [r11*8-32+15]
+      and eax, -16
+    _cl_inv_a:
+      add eax, 32
+      sub rsp, rax
+      mov ecx, 4
+    _cl_inv_b:
+      cmp ecx, r11d
+      jae _cl_inv_c
+      mov rax, [rbx+rcx*8]
+      mov [rsp+rcx*8], rax
+      inc ecx
+      jmp _cl_inv_b
+    _cl_inv_c:
+      mov rcx, [rbx]
+      mov rdx, [rbx+8]
+      mov r8, [rbx+16]
+      mov r9, [rbx+24]
+      call r10
+      lea rsp, [rbp-8]
+      pop rbx
+      pop rbp
+      ret
+    else
+      push rbp
+      mov rbp, rsp
+      push rbx
+      push r12
+      mov r10, rax
+      mov rbx, rsi
+      mov r12d, ecx
+      and rsp, -16
+      cmp r12d, 6
+      jbe _cl_inv_e
+      mov ecx, r12d
+      sub ecx, 6
+      test cl, 1
+      jz _cl_inv_d
+      sub rsp, 8
+    _cl_inv_d:
+      mov ecx, r12d
+    _cl_inv_l:
+      dec ecx
+      push qword [rbx+rcx*8]
+      cmp ecx, 6
+      ja _cl_inv_l
+    _cl_inv_e:
+      mov rdi, [rbx]
+      mov rsi, [rbx+8]
+      mov rdx, [rbx+16]
+      mov rcx, [rbx+24]
+      mov r8, [rbx+32]
+      mov r9, [rbx+40]
+      xor eax, eax
+      call r10
+      lea rsp, [rbp-16]
+      pop r12
+      pop rbx
+      pop rbp
+      ret
+    end if
+  _cl_invoke_skip:
+  end if
+  push rbx
+  push r12
+  sub rsp, 128
+  mov rbx, rax
+  mov [rsp+96], rcx
+  mov [rsp+104], rdx
+  mov [rsp+112], r8
+  mov qword [rsp+64], 0
+  mov rax, [rbx+144]
+  mov [rsp+0], rax
+  mov qword [rsp+8], 1
+  lea rax, [rsp+96]
+  mov [rsp+16], rax
+  mov qword [rsp+24], 0
+  lea rax, [rsp+64]
+  mov [rsp+32], rax
+  mov rax, [rbx+32]
+  mov rsi, rsp
+  mov ecx, 5
+  call _cl_invoke
+  mov [rbx+160], rax
+  test rax, rax
+  jnz @f
+  movsxd rax, dword [rsp+64]
+  test rax, rax
+  jnz _cl_prog_done
+  mov rax, -1
+  jmp _cl_prog_done
+  @@:
+  mov rax, [rbx+160]
+  mov [rsp+0], rax
+  mov qword [rsp+8], 1
+  lea rax, [rbx+136]
+  mov [rsp+16], rax
+  mov qword [rsp+24], 0
+  mov qword [rsp+32], 0
+  mov qword [rsp+40], 0
+  mov rax, [rbx+40]
+  mov rsi, rsp
+  mov ecx, 6
+  call _cl_invoke
+  movsxd rax, eax
+  _cl_prog_done:
+  add rsp, 128
+  pop r12
+  pop rbx
+cmd cl_kernel 2 none
+  if ~ definite _cl_invoke
+    jmp _cl_invoke_skip
+  _cl_invoke:
+    if TARGET = 1 | definite FFI_MS
+      push rbp
+      mov rbp, rsp
+      push rbx
+      mov r10, rax
+      mov rbx, rsi
+      mov r11d, ecx
+      and rsp, -16
+      xor eax, eax
+      cmp r11d, 4
+      jbe _cl_inv_a
+      lea eax, [r11*8-32+15]
+      and eax, -16
+    _cl_inv_a:
+      add eax, 32
+      sub rsp, rax
+      mov ecx, 4
+    _cl_inv_b:
+      cmp ecx, r11d
+      jae _cl_inv_c
+      mov rax, [rbx+rcx*8]
+      mov [rsp+rcx*8], rax
+      inc ecx
+      jmp _cl_inv_b
+    _cl_inv_c:
+      mov rcx, [rbx]
+      mov rdx, [rbx+8]
+      mov r8, [rbx+16]
+      mov r9, [rbx+24]
+      call r10
+      lea rsp, [rbp-8]
+      pop rbx
+      pop rbp
+      ret
+    else
+      push rbp
+      mov rbp, rsp
+      push rbx
+      push r12
+      mov r10, rax
+      mov rbx, rsi
+      mov r12d, ecx
+      and rsp, -16
+      cmp r12d, 6
+      jbe _cl_inv_e
+      mov ecx, r12d
+      sub ecx, 6
+      test cl, 1
+      jz _cl_inv_d
+      sub rsp, 8
+    _cl_inv_d:
+      mov ecx, r12d
+    _cl_inv_l:
+      dec ecx
+      push qword [rbx+rcx*8]
+      cmp ecx, 6
+      ja _cl_inv_l
+    _cl_inv_e:
+      mov rdi, [rbx]
+      mov rsi, [rbx+8]
+      mov rdx, [rbx+16]
+      mov rcx, [rbx+24]
+      mov r8, [rbx+32]
+      mov r9, [rbx+40]
+      xor eax, eax
+      call r10
+      lea rsp, [rbp-16]
+      pop r12
+      pop rbx
+      pop rbp
+      ret
+    end if
+  _cl_invoke_skip:
+  end if
+  push rbx
+  push r12
+  sub rsp, 128
+  mov rbx, rax
+  mov [rsp+96], rcx
+  mov [rsp+104], rdx
+  mov [rsp+112], r8
+  mov qword [rsp+64], 0
+  mov rax, [rbx+160]
+  mov [rsp+0], rax
+  mov rax, [rsp+96]
+  mov [rsp+8], rax
+  lea rax, [rsp+64]
+  mov [rsp+16], rax
+  mov rax, [rbx+48]
+  mov rsi, rsp
+  mov ecx, 3
+  call _cl_invoke
+  add rsp, 128
+  pop r12
+  pop rbx
+cmd cl_buffer 2 none
+  if ~ definite _cl_invoke
+    jmp _cl_invoke_skip
+  _cl_invoke:
+    if TARGET = 1 | definite FFI_MS
+      push rbp
+      mov rbp, rsp
+      push rbx
+      mov r10, rax
+      mov rbx, rsi
+      mov r11d, ecx
+      and rsp, -16
+      xor eax, eax
+      cmp r11d, 4
+      jbe _cl_inv_a
+      lea eax, [r11*8-32+15]
+      and eax, -16
+    _cl_inv_a:
+      add eax, 32
+      sub rsp, rax
+      mov ecx, 4
+    _cl_inv_b:
+      cmp ecx, r11d
+      jae _cl_inv_c
+      mov rax, [rbx+rcx*8]
+      mov [rsp+rcx*8], rax
+      inc ecx
+      jmp _cl_inv_b
+    _cl_inv_c:
+      mov rcx, [rbx]
+      mov rdx, [rbx+8]
+      mov r8, [rbx+16]
+      mov r9, [rbx+24]
+      call r10
+      lea rsp, [rbp-8]
+      pop rbx
+      pop rbp
+      ret
+    else
+      push rbp
+      mov rbp, rsp
+      push rbx
+      push r12
+      mov r10, rax
+      mov rbx, rsi
+      mov r12d, ecx
+      and rsp, -16
+      cmp r12d, 6
+      jbe _cl_inv_e
+      mov ecx, r12d
+      sub ecx, 6
+      test cl, 1
+      jz _cl_inv_d
+      sub rsp, 8
+    _cl_inv_d:
+      mov ecx, r12d
+    _cl_inv_l:
+      dec ecx
+      push qword [rbx+rcx*8]
+      cmp ecx, 6
+      ja _cl_inv_l
+    _cl_inv_e:
+      mov rdi, [rbx]
+      mov rsi, [rbx+8]
+      mov rdx, [rbx+16]
+      mov rcx, [rbx+24]
+      mov r8, [rbx+32]
+      mov r9, [rbx+40]
+      xor eax, eax
+      call r10
+      lea rsp, [rbp-16]
+      pop r12
+      pop rbx
+      pop rbp
+      ret
+    end if
+  _cl_invoke_skip:
+  end if
+  push rbx
+  push r12
+  sub rsp, 128
+  mov rbx, rax
+  mov [rsp+96], rcx
+  mov [rsp+104], rdx
+  mov [rsp+112], r8
+  mov qword [rsp+64], 0
+  mov rax, [rbx+144]
+  mov [rsp+0], rax
+  mov qword [rsp+8], 1
+  mov rax, [rsp+96]
+  mov [rsp+16], rax
+  mov qword [rsp+24], 0
+  lea rax, [rsp+64]
+  mov [rsp+32], rax
+  mov rax, [rbx+56]
+  mov rsi, rsp
+  mov ecx, 5
+  call _cl_invoke
+  add rsp, 128
+  pop r12
+  pop rbx
+cmd cl_write 4 none
+  if ~ definite _cl_invoke
+    jmp _cl_invoke_skip
+  _cl_invoke:
+    if TARGET = 1 | definite FFI_MS
+      push rbp
+      mov rbp, rsp
+      push rbx
+      mov r10, rax
+      mov rbx, rsi
+      mov r11d, ecx
+      and rsp, -16
+      xor eax, eax
+      cmp r11d, 4
+      jbe _cl_inv_a
+      lea eax, [r11*8-32+15]
+      and eax, -16
+    _cl_inv_a:
+      add eax, 32
+      sub rsp, rax
+      mov ecx, 4
+    _cl_inv_b:
+      cmp ecx, r11d
+      jae _cl_inv_c
+      mov rax, [rbx+rcx*8]
+      mov [rsp+rcx*8], rax
+      inc ecx
+      jmp _cl_inv_b
+    _cl_inv_c:
+      mov rcx, [rbx]
+      mov rdx, [rbx+8]
+      mov r8, [rbx+16]
+      mov r9, [rbx+24]
+      call r10
+      lea rsp, [rbp-8]
+      pop rbx
+      pop rbp
+      ret
+    else
+      push rbp
+      mov rbp, rsp
+      push rbx
+      push r12
+      mov r10, rax
+      mov rbx, rsi
+      mov r12d, ecx
+      and rsp, -16
+      cmp r12d, 6
+      jbe _cl_inv_e
+      mov ecx, r12d
+      sub ecx, 6
+      test cl, 1
+      jz _cl_inv_d
+      sub rsp, 8
+    _cl_inv_d:
+      mov ecx, r12d
+    _cl_inv_l:
+      dec ecx
+      push qword [rbx+rcx*8]
+      cmp ecx, 6
+      ja _cl_inv_l
+    _cl_inv_e:
+      mov rdi, [rbx]
+      mov rsi, [rbx+8]
+      mov rdx, [rbx+16]
+      mov rcx, [rbx+24]
+      mov r8, [rbx+32]
+      mov r9, [rbx+40]
+      xor eax, eax
+      call r10
+      lea rsp, [rbp-16]
+      pop r12
+      pop rbx
+      pop rbp
+      ret
+    end if
+  _cl_invoke_skip:
+  end if
+  push rbx
+  push r12
+  sub rsp, 128
+  mov rbx, rax
+  mov [rsp+96], rcx
+  mov [rsp+104], rdx
+  mov [rsp+112], r8
+  mov rax, [rbx+152]
+  mov [rsp+0], rax
+  mov rax, [rsp+96]
+  mov [rsp+8], rax
+  mov qword [rsp+16], 1
+  mov qword [rsp+24], 0
+  mov rax, [rsp+112]
+  mov [rsp+32], rax
+  mov rax, [rsp+104]
+  mov [rsp+40], rax
+  mov qword [rsp+48], 0
+  mov qword [rsp+56], 0
+  mov qword [rsp+64], 0
+  mov rax, [rbx+64]
+  mov rsi, rsp
+  mov ecx, 9
+  call _cl_invoke
+  movsxd rax, eax
+  add rsp, 128
+  pop r12
+  pop rbx
+cmd cl_read 4 none
+  if ~ definite _cl_invoke
+    jmp _cl_invoke_skip
+  _cl_invoke:
+    if TARGET = 1 | definite FFI_MS
+      push rbp
+      mov rbp, rsp
+      push rbx
+      mov r10, rax
+      mov rbx, rsi
+      mov r11d, ecx
+      and rsp, -16
+      xor eax, eax
+      cmp r11d, 4
+      jbe _cl_inv_a
+      lea eax, [r11*8-32+15]
+      and eax, -16
+    _cl_inv_a:
+      add eax, 32
+      sub rsp, rax
+      mov ecx, 4
+    _cl_inv_b:
+      cmp ecx, r11d
+      jae _cl_inv_c
+      mov rax, [rbx+rcx*8]
+      mov [rsp+rcx*8], rax
+      inc ecx
+      jmp _cl_inv_b
+    _cl_inv_c:
+      mov rcx, [rbx]
+      mov rdx, [rbx+8]
+      mov r8, [rbx+16]
+      mov r9, [rbx+24]
+      call r10
+      lea rsp, [rbp-8]
+      pop rbx
+      pop rbp
+      ret
+    else
+      push rbp
+      mov rbp, rsp
+      push rbx
+      push r12
+      mov r10, rax
+      mov rbx, rsi
+      mov r12d, ecx
+      and rsp, -16
+      cmp r12d, 6
+      jbe _cl_inv_e
+      mov ecx, r12d
+      sub ecx, 6
+      test cl, 1
+      jz _cl_inv_d
+      sub rsp, 8
+    _cl_inv_d:
+      mov ecx, r12d
+    _cl_inv_l:
+      dec ecx
+      push qword [rbx+rcx*8]
+      cmp ecx, 6
+      ja _cl_inv_l
+    _cl_inv_e:
+      mov rdi, [rbx]
+      mov rsi, [rbx+8]
+      mov rdx, [rbx+16]
+      mov rcx, [rbx+24]
+      mov r8, [rbx+32]
+      mov r9, [rbx+40]
+      xor eax, eax
+      call r10
+      lea rsp, [rbp-16]
+      pop r12
+      pop rbx
+      pop rbp
+      ret
+    end if
+  _cl_invoke_skip:
+  end if
+  push rbx
+  push r12
+  sub rsp, 128
+  mov rbx, rax
+  mov [rsp+96], rcx
+  mov [rsp+104], rdx
+  mov [rsp+112], r8
+  mov rax, [rbx+152]
+  mov [rsp+0], rax
+  mov rax, [rsp+96]
+  mov [rsp+8], rax
+  mov qword [rsp+16], 1
+  mov qword [rsp+24], 0
+  mov rax, [rsp+112]
+  mov [rsp+32], rax
+  mov rax, [rsp+104]
+  mov [rsp+40], rax
+  mov qword [rsp+48], 0
+  mov qword [rsp+56], 0
+  mov qword [rsp+64], 0
+  mov rax, [rbx+72]
+  mov rsi, rsp
+  mov ecx, 9
+  call _cl_invoke
+  movsxd rax, eax
+  add rsp, 128
+  pop r12
+  pop rbx
+cmd cl_arg 4 none
+  if ~ definite _cl_invoke
+    jmp _cl_invoke_skip
+  _cl_invoke:
+    if TARGET = 1 | definite FFI_MS
+      push rbp
+      mov rbp, rsp
+      push rbx
+      mov r10, rax
+      mov rbx, rsi
+      mov r11d, ecx
+      and rsp, -16
+      xor eax, eax
+      cmp r11d, 4
+      jbe _cl_inv_a
+      lea eax, [r11*8-32+15]
+      and eax, -16
+    _cl_inv_a:
+      add eax, 32
+      sub rsp, rax
+      mov ecx, 4
+    _cl_inv_b:
+      cmp ecx, r11d
+      jae _cl_inv_c
+      mov rax, [rbx+rcx*8]
+      mov [rsp+rcx*8], rax
+      inc ecx
+      jmp _cl_inv_b
+    _cl_inv_c:
+      mov rcx, [rbx]
+      mov rdx, [rbx+8]
+      mov r8, [rbx+16]
+      mov r9, [rbx+24]
+      call r10
+      lea rsp, [rbp-8]
+      pop rbx
+      pop rbp
+      ret
+    else
+      push rbp
+      mov rbp, rsp
+      push rbx
+      push r12
+      mov r10, rax
+      mov rbx, rsi
+      mov r12d, ecx
+      and rsp, -16
+      cmp r12d, 6
+      jbe _cl_inv_e
+      mov ecx, r12d
+      sub ecx, 6
+      test cl, 1
+      jz _cl_inv_d
+      sub rsp, 8
+    _cl_inv_d:
+      mov ecx, r12d
+    _cl_inv_l:
+      dec ecx
+      push qword [rbx+rcx*8]
+      cmp ecx, 6
+      ja _cl_inv_l
+    _cl_inv_e:
+      mov rdi, [rbx]
+      mov rsi, [rbx+8]
+      mov rdx, [rbx+16]
+      mov rcx, [rbx+24]
+      mov r8, [rbx+32]
+      mov r9, [rbx+40]
+      xor eax, eax
+      call r10
+      lea rsp, [rbp-16]
+      pop r12
+      pop rbx
+      pop rbp
+      ret
+    end if
+  _cl_invoke_skip:
+  end if
+  push rbx
+  push r12
+  sub rsp, 128
+  mov rbx, rax
+  mov [rsp+96], rcx
+  mov [rsp+104], rdx
+  mov [rsp+112], r8
+  mov rax, [rsp+96]
+  mov [rsp+0], rax
+  mov rax, [rsp+104]
+  mov [rsp+8], rax
+  mov qword [rsp+16], 8
+  lea rax, [rsp+112]
+  mov [rsp+24], rax
+  mov rax, [rbx+80]
+  mov rsi, rsp
+  mov ecx, 4
+  call _cl_invoke
+  movsxd rax, eax
+  add rsp, 128
+  pop r12
+  pop rbx
+cmd cl_arg32 4 none
+  if ~ definite _cl_invoke
+    jmp _cl_invoke_skip
+  _cl_invoke:
+    if TARGET = 1 | definite FFI_MS
+      push rbp
+      mov rbp, rsp
+      push rbx
+      mov r10, rax
+      mov rbx, rsi
+      mov r11d, ecx
+      and rsp, -16
+      xor eax, eax
+      cmp r11d, 4
+      jbe _cl_inv_a
+      lea eax, [r11*8-32+15]
+      and eax, -16
+    _cl_inv_a:
+      add eax, 32
+      sub rsp, rax
+      mov ecx, 4
+    _cl_inv_b:
+      cmp ecx, r11d
+      jae _cl_inv_c
+      mov rax, [rbx+rcx*8]
+      mov [rsp+rcx*8], rax
+      inc ecx
+      jmp _cl_inv_b
+    _cl_inv_c:
+      mov rcx, [rbx]
+      mov rdx, [rbx+8]
+      mov r8, [rbx+16]
+      mov r9, [rbx+24]
+      call r10
+      lea rsp, [rbp-8]
+      pop rbx
+      pop rbp
+      ret
+    else
+      push rbp
+      mov rbp, rsp
+      push rbx
+      push r12
+      mov r10, rax
+      mov rbx, rsi
+      mov r12d, ecx
+      and rsp, -16
+      cmp r12d, 6
+      jbe _cl_inv_e
+      mov ecx, r12d
+      sub ecx, 6
+      test cl, 1
+      jz _cl_inv_d
+      sub rsp, 8
+    _cl_inv_d:
+      mov ecx, r12d
+    _cl_inv_l:
+      dec ecx
+      push qword [rbx+rcx*8]
+      cmp ecx, 6
+      ja _cl_inv_l
+    _cl_inv_e:
+      mov rdi, [rbx]
+      mov rsi, [rbx+8]
+      mov rdx, [rbx+16]
+      mov rcx, [rbx+24]
+      mov r8, [rbx+32]
+      mov r9, [rbx+40]
+      xor eax, eax
+      call r10
+      lea rsp, [rbp-16]
+      pop r12
+      pop rbx
+      pop rbp
+      ret
+    end if
+  _cl_invoke_skip:
+  end if
+  push rbx
+  push r12
+  sub rsp, 128
+  mov rbx, rax
+  mov [rsp+96], rcx
+  mov [rsp+104], rdx
+  mov [rsp+112], r8
+  mov rax, [rsp+96]
+  mov [rsp+0], rax
+  mov rax, [rsp+104]
+  mov [rsp+8], rax
+  mov qword [rsp+16], 4
+  lea rax, [rsp+112]
+  mov [rsp+24], rax
+  mov rax, [rbx+80]
+  mov rsi, rsp
+  mov ecx, 4
+  call _cl_invoke
+  movsxd rax, eax
+  add rsp, 128
+  pop r12
+  pop rbx
+cmd cl_run 3 none
+  if ~ definite _cl_invoke
+    jmp _cl_invoke_skip
+  _cl_invoke:
+    if TARGET = 1 | definite FFI_MS
+      push rbp
+      mov rbp, rsp
+      push rbx
+      mov r10, rax
+      mov rbx, rsi
+      mov r11d, ecx
+      and rsp, -16
+      xor eax, eax
+      cmp r11d, 4
+      jbe _cl_inv_a
+      lea eax, [r11*8-32+15]
+      and eax, -16
+    _cl_inv_a:
+      add eax, 32
+      sub rsp, rax
+      mov ecx, 4
+    _cl_inv_b:
+      cmp ecx, r11d
+      jae _cl_inv_c
+      mov rax, [rbx+rcx*8]
+      mov [rsp+rcx*8], rax
+      inc ecx
+      jmp _cl_inv_b
+    _cl_inv_c:
+      mov rcx, [rbx]
+      mov rdx, [rbx+8]
+      mov r8, [rbx+16]
+      mov r9, [rbx+24]
+      call r10
+      lea rsp, [rbp-8]
+      pop rbx
+      pop rbp
+      ret
+    else
+      push rbp
+      mov rbp, rsp
+      push rbx
+      push r12
+      mov r10, rax
+      mov rbx, rsi
+      mov r12d, ecx
+      and rsp, -16
+      cmp r12d, 6
+      jbe _cl_inv_e
+      mov ecx, r12d
+      sub ecx, 6
+      test cl, 1
+      jz _cl_inv_d
+      sub rsp, 8
+    _cl_inv_d:
+      mov ecx, r12d
+    _cl_inv_l:
+      dec ecx
+      push qword [rbx+rcx*8]
+      cmp ecx, 6
+      ja _cl_inv_l
+    _cl_inv_e:
+      mov rdi, [rbx]
+      mov rsi, [rbx+8]
+      mov rdx, [rbx+16]
+      mov rcx, [rbx+24]
+      mov r8, [rbx+32]
+      mov r9, [rbx+40]
+      xor eax, eax
+      call r10
+      lea rsp, [rbp-16]
+      pop r12
+      pop rbx
+      pop rbp
+      ret
+    end if
+  _cl_invoke_skip:
+  end if
+  push rbx
+  push r12
+  sub rsp, 128
+  mov rbx, rax
+  mov [rsp+96], rcx
+  mov [rsp+104], rdx
+  mov [rsp+112], r8
+  mov rax, [rbx+152]
+  mov [rsp+0], rax
+  mov rax, [rsp+96]
+  mov [rsp+8], rax
+  mov qword [rsp+16], 1
+  mov qword [rsp+24], 0
+  lea rax, [rsp+104]
+  mov [rsp+32], rax
+  mov qword [rsp+40], 0
+  mov qword [rsp+48], 0
+  mov qword [rsp+56], 0
+  mov qword [rsp+64], 0
+  mov rax, [rbx+88]
+  mov rsi, rsp
+  mov ecx, 9
+  call _cl_invoke
+  movsxd rax, eax
+  test rax, rax
+  jnz @f
+  mov rax, [rbx+152]
+  mov [rsp+0], rax
+  mov rax, [rbx+96]
+  mov rsi, rsp
+  mov ecx, 1
+  call _cl_invoke
+  movsxd rax, eax
+  @@:
+  add rsp, 128
+  pop r12
+  pop rbx

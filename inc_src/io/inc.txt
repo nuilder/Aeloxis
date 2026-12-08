@@ -1,0 +1,1048 @@
+name: io
+desc: input and output, files, and running OS commands (stdin, stdout, files, the shell)
+hint: memory works on raw addresses (alloc gives you one); text arguments are the zero-terminated texts you write in quotes. Linux and Windows. The Windows code is assembled but was never run on a real Windows machine
+doc read_in(buf, max)                      read up to max raw bytes from the input (stdin) into the memory at buf; returns how many (0 = the input ended, negative = error)
+doc input_line(buf, max)                   read one line of text into buf (max bytes including the 0 at the end; the newline is dropped); returns its length, or -1 when the input has ended
+doc input_num()                            read one line and return it as a number (spaces and a leading - allowed; 0 when the input has ended)
+doc out_bytes(p, n)                        write n raw bytes at p to the output (no newline added)
+doc put_char(c)                            write one byte (a character code, e.g. 65 = A) to the output
+doc file_read(path, buf, max)              read up to max bytes of the file whose name is the zero-terminated text path into buf; returns the bytes read, or -1 (no such file / no access)
+doc file_write(path, p, n)                 create (or empty) the file path and write n bytes from p into it; returns the bytes written, or -1
+doc file_append(path, p, n)                add n bytes from p to the END of the file path (created if it does not exist); returns the bytes written, or -1
+doc file_exists(path)                      1 if the file path exists, else 0
+doc file_delete(path)                      delete the file path; 0 = done, -1 = failed
+doc sys_run(cmd)                           run an OS command line and wait for it (Linux: /bin/sh -c cmd ; Windows: cmd.exe /c cmd); returns its exit code, -1 = could not start
+doc sys_name()                             which OS runs this program: 1 = Windows, 2 = Linux
+cmd read_in 2 os
+  if ~ definite _io_read_end
+    jmp _io_read_skip
+    _io_read:
+    if TARGET = 1
+      push rbx
+      mov rbx, rsp
+      and rsp, -16
+      sub rsp, 64
+      mov [rsp+48], rsi
+      mov [rsp+56], rdx
+      mov ecx, -10
+      call [GetStdHandle]
+      mov rcx, rax
+      mov rdx, [rsp+48]
+      mov r8d, [rsp+56]
+      lea r9, [rsp+40]
+      mov qword [rsp+32], 0
+      call [ReadFile]
+      test eax, eax
+      jz .err
+      mov eax, [rsp+40]
+      jmp .out
+    .err:
+      mov rax, -1
+    .out:
+      mov rsp, rbx
+      pop rbx
+      ret
+    else
+      mov edx, edx
+      xor eax, eax
+      xor edi, edi
+      syscall
+      ret
+    end if
+  _io_read_skip:
+    _io_read_end = 1
+  end if
+  mov rsi, rax
+  mov rdx, rcx
+  call _io_read
+cmd input_line 2 os
+  if ~ definite _io_read_end
+    jmp _io_read_skip
+    _io_read:
+    if TARGET = 1
+      push rbx
+      mov rbx, rsp
+      and rsp, -16
+      sub rsp, 64
+      mov [rsp+48], rsi
+      mov [rsp+56], rdx
+      mov ecx, -10
+      call [GetStdHandle]
+      mov rcx, rax
+      mov rdx, [rsp+48]
+      mov r8d, [rsp+56]
+      lea r9, [rsp+40]
+      mov qword [rsp+32], 0
+      call [ReadFile]
+      test eax, eax
+      jz .err
+      mov eax, [rsp+40]
+      jmp .out
+    .err:
+      mov rax, -1
+    .out:
+      mov rsp, rbx
+      pop rbx
+      ret
+    else
+      mov edx, edx
+      xor eax, eax
+      xor edi, edi
+      syscall
+      ret
+    end if
+  _io_read_skip:
+    _io_read_end = 1
+  end if
+  if ~ definite _io_getc_end
+    jmp _io_getc_skip
+    _io_getc:
+      sub rsp, 24
+      lea rsi, [rsp]
+      mov edx, 1
+      call _io_read
+      cmp rax, 1
+      jne .e
+      movzx eax, byte [rsp]
+      add rsp, 24
+      ret
+    .e:
+      mov rax, -1
+      add rsp, 24
+      ret
+  _io_getc_skip:
+    _io_getc_end = 1
+  end if
+  if ~ definite _io_line_end
+    jmp _io_line_skip
+    _io_line:
+      push rbx
+      push r12
+      push r13
+      mov rbx, rsi
+      lea r12, [rdx-1]
+      xor r13d, r13d
+    .l:
+      call _io_getc
+      cmp rax, -1
+      je .eof
+      cmp al, 10
+      je .done
+      cmp al, 13
+      je .l
+      cmp r13, r12
+      jae .l
+      mov [rbx+r13], al
+      inc r13
+      jmp .l
+    .eof:
+      test r13, r13
+      jnz .done
+      mov byte [rbx], 0
+      mov rax, -1
+      jmp .out
+    .done:
+      mov byte [rbx+r13], 0
+      mov rax, r13
+    .out:
+      pop r13
+      pop r12
+      pop rbx
+      ret
+  _io_line_skip:
+    _io_line_end = 1
+  end if
+  mov rsi, rax
+  mov rdx, rcx
+  cmp rdx, 2
+  jb .bad
+  call _io_line
+  jmp .o
+  .bad:
+  mov rax, -1
+  .o:
+cmd input_num 0 os
+  if ~ definite _io_read_end
+    jmp _io_read_skip
+    _io_read:
+    if TARGET = 1
+      push rbx
+      mov rbx, rsp
+      and rsp, -16
+      sub rsp, 64
+      mov [rsp+48], rsi
+      mov [rsp+56], rdx
+      mov ecx, -10
+      call [GetStdHandle]
+      mov rcx, rax
+      mov rdx, [rsp+48]
+      mov r8d, [rsp+56]
+      lea r9, [rsp+40]
+      mov qword [rsp+32], 0
+      call [ReadFile]
+      test eax, eax
+      jz .err
+      mov eax, [rsp+40]
+      jmp .out
+    .err:
+      mov rax, -1
+    .out:
+      mov rsp, rbx
+      pop rbx
+      ret
+    else
+      mov edx, edx
+      xor eax, eax
+      xor edi, edi
+      syscall
+      ret
+    end if
+  _io_read_skip:
+    _io_read_end = 1
+  end if
+  if ~ definite _io_getc_end
+    jmp _io_getc_skip
+    _io_getc:
+      sub rsp, 24
+      lea rsi, [rsp]
+      mov edx, 1
+      call _io_read
+      cmp rax, 1
+      jne .e
+      movzx eax, byte [rsp]
+      add rsp, 24
+      ret
+    .e:
+      mov rax, -1
+      add rsp, 24
+      ret
+  _io_getc_skip:
+    _io_getc_end = 1
+  end if
+  if ~ definite _io_line_end
+    jmp _io_line_skip
+    _io_line:
+      push rbx
+      push r12
+      push r13
+      mov rbx, rsi
+      lea r12, [rdx-1]
+      xor r13d, r13d
+    .l:
+      call _io_getc
+      cmp rax, -1
+      je .eof
+      cmp al, 10
+      je .done
+      cmp al, 13
+      je .l
+      cmp r13, r12
+      jae .l
+      mov [rbx+r13], al
+      inc r13
+      jmp .l
+    .eof:
+      test r13, r13
+      jnz .done
+      mov byte [rbx], 0
+      mov rax, -1
+      jmp .out
+    .done:
+      mov byte [rbx+r13], 0
+      mov rax, r13
+    .out:
+      pop r13
+      pop r12
+      pop rbx
+      ret
+  _io_line_skip:
+    _io_line_end = 1
+  end if
+  if ~ definite _io_num_end
+    jmp _io_num_skip
+    _io_num:
+      sub rsp, 56
+      lea rsi, [rsp]
+      mov edx, 40
+      call _io_line
+      test rax, rax
+      js .z
+      lea rsi, [rsp]
+      xor eax, eax
+      xor ecx, ecx
+    .sp:
+      movzx edx, byte [rsi]
+      cmp dl, 32
+      je .skip
+      cmp dl, 9
+      jne .sg
+    .skip:
+      inc rsi
+      jmp .sp
+    .sg:
+      cmp dl, 45
+      jne .dg
+      mov ecx, 1
+      inc rsi
+    .dg:
+      movzx edx, byte [rsi]
+      sub edx, 48
+      cmp edx, 9
+      ja .end
+      imul rax, rax, 10
+      add rax, rdx
+      inc rsi
+      jmp .dg
+    .end:
+      test ecx, ecx
+      jz .ok
+      neg rax
+    .ok:
+      add rsp, 56
+      ret
+    .z:
+      xor eax, eax
+      add rsp, 56
+      ret
+  _io_num_skip:
+    _io_num_end = 1
+  end if
+  call _io_num
+cmd out_bytes 2 os
+  mov rsi, rax
+  mov rdx, rcx
+  call _aeloxis_write
+  xor eax, eax
+cmd put_char 1 os
+  push rax
+  mov rsi, rsp
+  mov edx, 1
+  call _aeloxis_write
+  pop rax
+cmd file_read 3 os
+  if ~ definite _io_wfile_end
+    jmp _io_wfile_skip
+    if TARGET = 1
+    _io_wfile:
+      push rbx
+      push rsi
+      push rdi
+      push r12
+      mov rbx, rsp
+      and rsp, -16
+      sub rsp, 112
+      mov [rsp+64], rdx
+      mov [rsp+72], r8
+      mov [rsp+80], r9
+      mov edx, 80000000h
+      mov r8d, 1
+      mov eax, 3
+      test r9d, r9d
+      jz .a
+      mov edx, 40000000h
+      xor r8d, r8d
+      mov eax, 2
+      cmp r9d, 2
+      jne .a
+      mov edx, 4
+      mov eax, 4
+    .a:
+      xor r9d, r9d
+      mov [rsp+32], rax
+      mov qword [rsp+40], 80h
+      mov qword [rsp+48], 0
+      call [CreateFileA]
+      cmp rax, -1
+      je .fail
+      mov r12, rax
+      mov rcx, r12
+      mov rdx, [rsp+64]
+      mov r8, [rsp+72]
+      lea r9, [rsp+88]
+      mov qword [rsp+32], 0
+      cmp qword [rsp+80], 0
+      jne .w
+      call [ReadFile]
+      jmp .d
+    .w:
+      call [WriteFile]
+    .d:
+      mov esi, eax
+      mov rcx, r12
+      call [CloseHandle]
+      test esi, esi
+      jz .fail
+      mov eax, [rsp+88]
+      jmp .out
+    .fail:
+      mov rax, -1
+    .out:
+      mov rsp, rbx
+      pop r12
+      pop rdi
+      pop rsi
+      pop rbx
+      ret
+    _io_wattr:
+      push rbx
+      mov rbx, rsp
+      and rsp, -16
+      sub rsp, 48
+      call [GetFileAttributesA]
+      mov rsp, rbx
+      pop rbx
+      ret
+    _io_wdel:
+      push rbx
+      mov rbx, rsp
+      and rsp, -16
+      sub rsp, 48
+      call [DeleteFileA]
+      mov rsp, rbx
+      pop rbx
+      ret
+    end if
+  _io_wfile_skip:
+    _io_wfile_end = 1
+  end if
+  if TARGET = 1
+  mov r8, rdx
+  mov rdx, rcx
+  mov rcx, rax
+  xor r9d, r9d
+  call _io_wfile
+  else
+  push rbx
+  push r12
+  push r13
+  mov rdi, rax
+  mov r12, rcx
+  mov r13, rdx
+  mov esi, 0
+  mov edx, 0
+  mov eax, 2
+  syscall
+  test rax, rax
+  js .fail
+  mov rbx, rax
+  mov rdi, rbx
+  mov rsi, r12
+  mov rdx, r13
+  mov eax, 0
+  syscall
+  mov r12, rax
+  mov rdi, rbx
+  mov eax, 3
+  syscall
+  mov rax, r12
+  jmp .out
+  .fail:
+  mov rax, -1
+  .out:
+  pop r13
+  pop r12
+  pop rbx
+  end if
+cmd file_write 3 os
+  if ~ definite _io_wfile_end
+    jmp _io_wfile_skip
+    if TARGET = 1
+    _io_wfile:
+      push rbx
+      push rsi
+      push rdi
+      push r12
+      mov rbx, rsp
+      and rsp, -16
+      sub rsp, 112
+      mov [rsp+64], rdx
+      mov [rsp+72], r8
+      mov [rsp+80], r9
+      mov edx, 80000000h
+      mov r8d, 1
+      mov eax, 3
+      test r9d, r9d
+      jz .a
+      mov edx, 40000000h
+      xor r8d, r8d
+      mov eax, 2
+      cmp r9d, 2
+      jne .a
+      mov edx, 4
+      mov eax, 4
+    .a:
+      xor r9d, r9d
+      mov [rsp+32], rax
+      mov qword [rsp+40], 80h
+      mov qword [rsp+48], 0
+      call [CreateFileA]
+      cmp rax, -1
+      je .fail
+      mov r12, rax
+      mov rcx, r12
+      mov rdx, [rsp+64]
+      mov r8, [rsp+72]
+      lea r9, [rsp+88]
+      mov qword [rsp+32], 0
+      cmp qword [rsp+80], 0
+      jne .w
+      call [ReadFile]
+      jmp .d
+    .w:
+      call [WriteFile]
+    .d:
+      mov esi, eax
+      mov rcx, r12
+      call [CloseHandle]
+      test esi, esi
+      jz .fail
+      mov eax, [rsp+88]
+      jmp .out
+    .fail:
+      mov rax, -1
+    .out:
+      mov rsp, rbx
+      pop r12
+      pop rdi
+      pop rsi
+      pop rbx
+      ret
+    _io_wattr:
+      push rbx
+      mov rbx, rsp
+      and rsp, -16
+      sub rsp, 48
+      call [GetFileAttributesA]
+      mov rsp, rbx
+      pop rbx
+      ret
+    _io_wdel:
+      push rbx
+      mov rbx, rsp
+      and rsp, -16
+      sub rsp, 48
+      call [DeleteFileA]
+      mov rsp, rbx
+      pop rbx
+      ret
+    end if
+  _io_wfile_skip:
+    _io_wfile_end = 1
+  end if
+  if TARGET = 1
+  mov r8, rdx
+  mov rdx, rcx
+  mov rcx, rax
+  mov r9d, 1
+  call _io_wfile
+  else
+  push rbx
+  push r12
+  push r13
+  mov rdi, rax
+  mov r12, rcx
+  mov r13, rdx
+  mov esi, 241h
+  mov edx, 1A4h
+  mov eax, 2
+  syscall
+  test rax, rax
+  js .fail
+  mov rbx, rax
+  mov rdi, rbx
+  mov rsi, r12
+  mov rdx, r13
+  mov eax, 1
+  syscall
+  mov r12, rax
+  mov rdi, rbx
+  mov eax, 3
+  syscall
+  mov rax, r12
+  jmp .out
+  .fail:
+  mov rax, -1
+  .out:
+  pop r13
+  pop r12
+  pop rbx
+  end if
+cmd file_append 3 os
+  if ~ definite _io_wfile_end
+    jmp _io_wfile_skip
+    if TARGET = 1
+    _io_wfile:
+      push rbx
+      push rsi
+      push rdi
+      push r12
+      mov rbx, rsp
+      and rsp, -16
+      sub rsp, 112
+      mov [rsp+64], rdx
+      mov [rsp+72], r8
+      mov [rsp+80], r9
+      mov edx, 80000000h
+      mov r8d, 1
+      mov eax, 3
+      test r9d, r9d
+      jz .a
+      mov edx, 40000000h
+      xor r8d, r8d
+      mov eax, 2
+      cmp r9d, 2
+      jne .a
+      mov edx, 4
+      mov eax, 4
+    .a:
+      xor r9d, r9d
+      mov [rsp+32], rax
+      mov qword [rsp+40], 80h
+      mov qword [rsp+48], 0
+      call [CreateFileA]
+      cmp rax, -1
+      je .fail
+      mov r12, rax
+      mov rcx, r12
+      mov rdx, [rsp+64]
+      mov r8, [rsp+72]
+      lea r9, [rsp+88]
+      mov qword [rsp+32], 0
+      cmp qword [rsp+80], 0
+      jne .w
+      call [ReadFile]
+      jmp .d
+    .w:
+      call [WriteFile]
+    .d:
+      mov esi, eax
+      mov rcx, r12
+      call [CloseHandle]
+      test esi, esi
+      jz .fail
+      mov eax, [rsp+88]
+      jmp .out
+    .fail:
+      mov rax, -1
+    .out:
+      mov rsp, rbx
+      pop r12
+      pop rdi
+      pop rsi
+      pop rbx
+      ret
+    _io_wattr:
+      push rbx
+      mov rbx, rsp
+      and rsp, -16
+      sub rsp, 48
+      call [GetFileAttributesA]
+      mov rsp, rbx
+      pop rbx
+      ret
+    _io_wdel:
+      push rbx
+      mov rbx, rsp
+      and rsp, -16
+      sub rsp, 48
+      call [DeleteFileA]
+      mov rsp, rbx
+      pop rbx
+      ret
+    end if
+  _io_wfile_skip:
+    _io_wfile_end = 1
+  end if
+  if TARGET = 1
+  mov r8, rdx
+  mov rdx, rcx
+  mov rcx, rax
+  mov r9d, 2
+  call _io_wfile
+  else
+  push rbx
+  push r12
+  push r13
+  mov rdi, rax
+  mov r12, rcx
+  mov r13, rdx
+  mov esi, 441h
+  mov edx, 1A4h
+  mov eax, 2
+  syscall
+  test rax, rax
+  js .fail
+  mov rbx, rax
+  mov rdi, rbx
+  mov rsi, r12
+  mov rdx, r13
+  mov eax, 1
+  syscall
+  mov r12, rax
+  mov rdi, rbx
+  mov eax, 3
+  syscall
+  mov rax, r12
+  jmp .out
+  .fail:
+  mov rax, -1
+  .out:
+  pop r13
+  pop r12
+  pop rbx
+  end if
+cmd file_exists 1 os
+  if ~ definite _io_wfile_end
+    jmp _io_wfile_skip
+    if TARGET = 1
+    _io_wfile:
+      push rbx
+      push rsi
+      push rdi
+      push r12
+      mov rbx, rsp
+      and rsp, -16
+      sub rsp, 112
+      mov [rsp+64], rdx
+      mov [rsp+72], r8
+      mov [rsp+80], r9
+      mov edx, 80000000h
+      mov r8d, 1
+      mov eax, 3
+      test r9d, r9d
+      jz .a
+      mov edx, 40000000h
+      xor r8d, r8d
+      mov eax, 2
+      cmp r9d, 2
+      jne .a
+      mov edx, 4
+      mov eax, 4
+    .a:
+      xor r9d, r9d
+      mov [rsp+32], rax
+      mov qword [rsp+40], 80h
+      mov qword [rsp+48], 0
+      call [CreateFileA]
+      cmp rax, -1
+      je .fail
+      mov r12, rax
+      mov rcx, r12
+      mov rdx, [rsp+64]
+      mov r8, [rsp+72]
+      lea r9, [rsp+88]
+      mov qword [rsp+32], 0
+      cmp qword [rsp+80], 0
+      jne .w
+      call [ReadFile]
+      jmp .d
+    .w:
+      call [WriteFile]
+    .d:
+      mov esi, eax
+      mov rcx, r12
+      call [CloseHandle]
+      test esi, esi
+      jz .fail
+      mov eax, [rsp+88]
+      jmp .out
+    .fail:
+      mov rax, -1
+    .out:
+      mov rsp, rbx
+      pop r12
+      pop rdi
+      pop rsi
+      pop rbx
+      ret
+    _io_wattr:
+      push rbx
+      mov rbx, rsp
+      and rsp, -16
+      sub rsp, 48
+      call [GetFileAttributesA]
+      mov rsp, rbx
+      pop rbx
+      ret
+    _io_wdel:
+      push rbx
+      mov rbx, rsp
+      and rsp, -16
+      sub rsp, 48
+      call [DeleteFileA]
+      mov rsp, rbx
+      pop rbx
+      ret
+    end if
+  _io_wfile_skip:
+    _io_wfile_end = 1
+  end if
+  if TARGET = 1
+  mov rcx, rax
+  call _io_wattr
+  xor ecx, ecx
+  cmp eax, -1
+  setne cl
+  mov eax, ecx
+  else
+  mov rdi, rax
+  xor esi, esi
+  mov eax, 21
+  syscall
+  xor ecx, ecx
+  test rax, rax
+  sete cl
+  mov eax, ecx
+  end if
+cmd file_delete 1 os
+  if ~ definite _io_wfile_end
+    jmp _io_wfile_skip
+    if TARGET = 1
+    _io_wfile:
+      push rbx
+      push rsi
+      push rdi
+      push r12
+      mov rbx, rsp
+      and rsp, -16
+      sub rsp, 112
+      mov [rsp+64], rdx
+      mov [rsp+72], r8
+      mov [rsp+80], r9
+      mov edx, 80000000h
+      mov r8d, 1
+      mov eax, 3
+      test r9d, r9d
+      jz .a
+      mov edx, 40000000h
+      xor r8d, r8d
+      mov eax, 2
+      cmp r9d, 2
+      jne .a
+      mov edx, 4
+      mov eax, 4
+    .a:
+      xor r9d, r9d
+      mov [rsp+32], rax
+      mov qword [rsp+40], 80h
+      mov qword [rsp+48], 0
+      call [CreateFileA]
+      cmp rax, -1
+      je .fail
+      mov r12, rax
+      mov rcx, r12
+      mov rdx, [rsp+64]
+      mov r8, [rsp+72]
+      lea r9, [rsp+88]
+      mov qword [rsp+32], 0
+      cmp qword [rsp+80], 0
+      jne .w
+      call [ReadFile]
+      jmp .d
+    .w:
+      call [WriteFile]
+    .d:
+      mov esi, eax
+      mov rcx, r12
+      call [CloseHandle]
+      test esi, esi
+      jz .fail
+      mov eax, [rsp+88]
+      jmp .out
+    .fail:
+      mov rax, -1
+    .out:
+      mov rsp, rbx
+      pop r12
+      pop rdi
+      pop rsi
+      pop rbx
+      ret
+    _io_wattr:
+      push rbx
+      mov rbx, rsp
+      and rsp, -16
+      sub rsp, 48
+      call [GetFileAttributesA]
+      mov rsp, rbx
+      pop rbx
+      ret
+    _io_wdel:
+      push rbx
+      mov rbx, rsp
+      and rsp, -16
+      sub rsp, 48
+      call [DeleteFileA]
+      mov rsp, rbx
+      pop rbx
+      ret
+    end if
+  _io_wfile_skip:
+    _io_wfile_end = 1
+  end if
+  if TARGET = 1
+  mov rcx, rax
+  call _io_wdel
+  test eax, eax
+  jz .f
+  xor eax, eax
+  jmp .o
+  .f:
+  mov rax, -1
+  .o:
+  else
+  mov rdi, rax
+  mov eax, 87
+  syscall
+  test rax, rax
+  jz .o
+  mov rax, -1
+  .o:
+  end if
+cmd sys_run 1 os
+  if ~ definite _io_run_end
+    jmp _io_run_skip
+    _io_run:
+    if TARGET = 2
+      push rbx
+      push r12
+      mov rbx, rdi
+      sub rsp, 160
+      mov dword [rsp+32], 'sh'
+      mov dword [rsp+36], '-c'
+      mov rax, '/bin/sh'
+      mov [rsp+40], rax
+      mov rax, 'PATH=/us'
+      mov [rsp+64], rax
+      mov rax, 'r/local/'
+      mov [rsp+72], rax
+      mov rax, 'bin:/usr'
+      mov [rsp+80], rax
+      mov rax, '/bin:/bi'
+      mov [rsp+88], rax
+      mov word [rsp+96], 'n'
+      lea rax, [rsp+32]
+      mov [rsp], rax
+      lea rax, [rsp+36]
+      mov [rsp+8], rax
+      mov [rsp+16], rbx
+      mov qword [rsp+24], 0
+      lea rax, [rsp+64]
+      mov [rsp+104], rax
+      mov qword [rsp+112], 0
+      mov eax, 58
+      syscall
+      test eax, eax
+      jnz .parent
+      lea rdi, [rsp+40]
+      mov rsi, rsp
+      lea rdx, [rsp+104]
+      mov eax, 59
+      syscall
+      mov eax, 231
+      mov edi, 127
+      syscall
+    .parent:
+      js .fail
+      mov edi, eax
+      lea rsi, [rsp+120]
+      xor edx, edx
+      xor r10d, r10d
+      mov eax, 61
+      syscall
+      test rax, rax
+      js .fail
+      mov eax, [rsp+120]
+      mov ecx, eax
+      and ecx, 7Fh
+      jz .exit
+      lea eax, [rcx+128]
+      jmp .done
+    .exit:
+      shr eax, 8
+      and eax, 255
+      jmp .done
+    .fail:
+      mov rax, -1
+    .done:
+      add rsp, 160
+      pop r12
+      pop rbx
+      ret
+    else
+      push rbx
+      push rsi
+      push rdi
+      mov rbx, rsp
+      and rsp, -16
+      sub rsp, 1312
+      mov rsi, rdi
+      lea rdi, [rsp+224]
+      mov rax, 'cmd.exe '
+      mov [rdi], rax
+      add rdi, 8
+      mov dword [rdi], '/c '
+      add rdi, 3
+      mov ecx, 1000
+    .c:
+      lodsb
+      test al, al
+      jz .cd
+      stosb
+      dec ecx
+      jnz .c
+    .cd:
+      mov byte [rdi], 0
+      lea rdi, [rsp+80]
+      xor eax, eax
+      mov ecx, 13
+      rep stosq
+      mov dword [rsp+80], 104
+      xor ecx, ecx
+      lea rdx, [rsp+224]
+      xor r8d, r8d
+      xor r9d, r9d
+      mov qword [rsp+32], 1
+      mov qword [rsp+40], 0
+      mov qword [rsp+48], 0
+      mov qword [rsp+56], 0
+      lea rax, [rsp+80]
+      mov [rsp+64], rax
+      lea rax, [rsp+192]
+      mov [rsp+72], rax
+      call [CreateProcessA]
+      test eax, eax
+      jz .fail
+      mov rcx, [rsp+192]
+      mov edx, -1
+      call [WaitForSingleObject]
+      mov rcx, [rsp+192]
+      lea rdx, [rsp+1256]
+      call [GetExitCodeProcess]
+      mov rcx, [rsp+192]
+      call [CloseHandle]
+      mov rcx, [rsp+200]
+      call [CloseHandle]
+      mov eax, [rsp+1256]
+      jmp .out
+    .fail:
+      mov rax, -1
+    .out:
+      mov rsp, rbx
+      pop rdi
+      pop rsi
+      pop rbx
+      ret
+    end if
+  _io_run_skip:
+    _io_run_end = 1
+  end if
+  mov rdi, rax
+  mov rcx, rax
+  call _io_run
+cmd sys_name 0 os
+  if TARGET = 1
+  mov eax, 1
+  else
+  mov eax, 2
+  end if

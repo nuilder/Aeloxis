@@ -1,0 +1,1236 @@
+name: ui
+desc: text-mode screens: move the cursor, colours, boxes, text at a position, single key presses (ANSI terminal)
+hint: works in a terminal / console window. Use ui_start() first and ui_stop() at the end. Needs in:os. Windows console colours need Windows 10 or newer. The Windows code is assembled but was never run on a real Windows machine
+doc ui_start()                             start a text screen: raw keys (no echo, no Enter needed), cursor hidden, screen cleared (Windows: also turns on colour codes)
+doc ui_stop()                              give the terminal back: normal keys, cursor shown, colours reset
+doc ui_clear()                             clear the screen and put the cursor at the top left
+doc ui_move(x, y)                          move the cursor to column x, row y (0 = top left)
+doc ui_text(x, y, s)                       write the text s at column x, row y
+doc ui_xyz(x, y, z)                        set the text colour from CIE XYZ (D65): each value 0..255 means 0.0..1.0 (Y = brightness), converted to sRGB and sent as true colour. Out-of-gamut colours are clamped. Also: ui_xyz('x:120', 'y:200', 'z:80')
+doc ui_bgxyz(x, y, z)                      same as ui_xyz but for the background
+doc ui_color(fg, bg)                       set text colour and background: 0..255 (the 256-colour palette: 0-7 normal, 8-15 bright, 16-231 cube, 232-255 greys), or -1 = the default
+doc ui_reset()                             back to the default colours
+doc ui_cursor(on)                          show (1) or hide (0) the cursor
+doc ui_box(x, y, w, h)                     draw a frame with + - | characters; its top left corner is at x, y; w and h are the outside size
+doc ui_key()                               wait for one key and return its code (-1 = the input ended). Arrow keys arrive as three codes: 27, 91, then 65 up / 66 down / 67 right / 68 left
+doc ui_cols()                              width of the screen in characters (80 when unknown)
+doc ui_rows()                              height of the screen in lines (24 when unknown)
+opt ui_color black 0
+opt ui_color red 1
+opt ui_color green 2
+opt ui_color yellow 3
+opt ui_color blue 4
+opt ui_color magenta 5
+opt ui_color cyan 6
+opt ui_color white 7
+opt ui_color gray 8
+opt ui_color bright_red 9
+opt ui_color bright_green 10
+opt ui_color bright_yellow 11
+opt ui_color bright_blue 12
+opt ui_color bright_magenta 13
+opt ui_color bright_cyan 14
+opt ui_color bright_white 15
+opt ui_cursor on 1
+opt ui_cursor off 0
+optn ui_xyz x: 0 255
+optn ui_xyz y: 0 255
+optn ui_xyz z: 0 255
+optn ui_bgxyz x: 0 255
+optn ui_bgxyz y: 0 255
+optn ui_bgxyz z: 0 255
+cmd ui_start 0 os
+  if ~ definite _ui_vt_end
+    jmp _ui_vt_skip
+    _ui_vt:
+    if TARGET = 1
+      push rbx
+      push rsi
+      mov rsi, rsp
+      and rsp, -16
+      sub rsp, 64
+      mov ecx, -11
+      call [GetStdHandle]
+      mov [rsp+48], rax
+      mov rcx, rax
+      lea rdx, [rsp+40]
+      call [GetConsoleMode]
+      test eax, eax
+      jz .out
+      mov edx, [rsp+40]
+      or edx, 4
+      mov rcx, [rsp+48]
+      call [SetConsoleMode]
+    .out:
+      mov rsp, rsi
+      pop rsi
+      pop rbx
+      ret
+    else
+      ret
+    end if
+  _ui_vt_skip:
+    _ui_vt_end = 1
+  end if
+  if ~ definite _ui_raw_end
+    jmp _ui_raw_skip
+    _ui_raw:
+    if TARGET = 2
+      push rbx
+      mov ebx, eax
+      sub rsp, 64
+      mov eax, 16
+      xor edi, edi
+      mov esi, 5401h
+      mov rdx, rsp
+      syscall
+      test eax, eax
+      jnz .out
+      test ebx, ebx
+      jz .off
+      and dword [rsp+12], not 10
+      mov byte [rsp+22], 0
+      mov byte [rsp+23], 1
+      jmp .set
+    .off:
+      or dword [rsp+12], 10
+    .set:
+      mov eax, 16
+      xor edi, edi
+      mov esi, 5402h
+      mov rdx, rsp
+      syscall
+    .out:
+      add rsp, 64
+      pop rbx
+      ret
+    else
+      push rbx
+      push rsi
+      mov ebx, eax
+      mov rsi, rsp
+      and rsp, -16
+      sub rsp, 64
+      mov ecx, -10
+      call [GetStdHandle]
+      mov [rsp+48], rax
+      mov rcx, rax
+      lea rdx, [rsp+40]
+      call [GetConsoleMode]
+      test eax, eax
+      jz .out
+      mov eax, [rsp+40]
+      test ebx, ebx
+      jz .off
+      and eax, not 7
+      jmp .set
+    .off:
+      or eax, 7
+    .set:
+      mov rcx, [rsp+48]
+      mov edx, eax
+      call [SetConsoleMode]
+    .out:
+      mov rsp, rsi
+      pop rsi
+      pop rbx
+      ret
+    end if
+  _ui_raw_skip:
+    _ui_raw_end = 1
+  end if
+  if ~ definite _ui_num_end
+    jmp _ui_num_skip
+    _ui_num:
+      push rbx
+      sub rsp, 16
+      lea rbx, [rsp+16]
+      mov ecx, 10
+    .d:
+      xor edx, edx
+      div ecx
+      add dl, 48
+      dec rbx
+      mov [rbx], dl
+      test eax, eax
+      jnz .d
+    .c:
+      lea rdx, [rsp+16]
+      cmp rbx, rdx
+      jae .e
+      mov al, [rbx]
+      mov [rdi], al
+      inc rdi
+      inc rbx
+      jmp .c
+    .e:
+      add rsp, 16
+      pop rbx
+      ret
+  _ui_num_skip:
+    _ui_num_end = 1
+  end if
+  if ~ definite _ui_move_end
+    jmp _ui_move_skip
+    _ui_move:
+      push rbx
+      sub rsp, 48
+      mov ebx, eax
+      mov edx, ecx
+      test ebx, ebx
+      jns .x
+      xor ebx, ebx
+    .x:
+      test edx, edx
+      jns .y
+      xor edx, edx
+    .y:
+      mov byte [rsp], 27
+      mov byte [rsp+1], 91
+      lea rdi, [rsp+2]
+      lea eax, [rdx+1]
+      call _ui_num
+      mov byte [rdi], 59
+      inc rdi
+      lea eax, [rbx+1]
+      call _ui_num
+      mov byte [rdi], 72
+      inc rdi
+      mov rsi, rsp
+      mov rdx, rdi
+      sub rdx, rsi
+      call _aeloxis_write
+      add rsp, 48
+      pop rbx
+      ret
+  _ui_move_skip:
+    _ui_move_end = 1
+  end if
+  call _ui_vt
+  mov eax, 1
+  call _ui_raw
+    jmp .hs_a
+  .hs_s: db 27,"[?25l",27,"[2J",27,"[H"
+  .hs_a:
+  lea rsi, [.hs_s]
+  mov edx, .hs_a - .hs_s
+  call _aeloxis_write
+  xor eax, eax
+cmd ui_stop 0 os
+  if ~ definite _ui_raw_end
+    jmp _ui_raw_skip
+    _ui_raw:
+    if TARGET = 2
+      push rbx
+      mov ebx, eax
+      sub rsp, 64
+      mov eax, 16
+      xor edi, edi
+      mov esi, 5401h
+      mov rdx, rsp
+      syscall
+      test eax, eax
+      jnz .out
+      test ebx, ebx
+      jz .off
+      and dword [rsp+12], not 10
+      mov byte [rsp+22], 0
+      mov byte [rsp+23], 1
+      jmp .set
+    .off:
+      or dword [rsp+12], 10
+    .set:
+      mov eax, 16
+      xor edi, edi
+      mov esi, 5402h
+      mov rdx, rsp
+      syscall
+    .out:
+      add rsp, 64
+      pop rbx
+      ret
+    else
+      push rbx
+      push rsi
+      mov ebx, eax
+      mov rsi, rsp
+      and rsp, -16
+      sub rsp, 64
+      mov ecx, -10
+      call [GetStdHandle]
+      mov [rsp+48], rax
+      mov rcx, rax
+      lea rdx, [rsp+40]
+      call [GetConsoleMode]
+      test eax, eax
+      jz .out
+      mov eax, [rsp+40]
+      test ebx, ebx
+      jz .off
+      and eax, not 7
+      jmp .set
+    .off:
+      or eax, 7
+    .set:
+      mov rcx, [rsp+48]
+      mov edx, eax
+      call [SetConsoleMode]
+    .out:
+      mov rsp, rsi
+      pop rsi
+      pop rbx
+      ret
+    end if
+  _ui_raw_skip:
+    _ui_raw_end = 1
+  end if
+  xor eax, eax
+  call _ui_raw
+    jmp .st_a
+  .st_s: db 27,"[0m",27,"[?25h",27,"[2J",27,"[H"
+  .st_a:
+  lea rsi, [.st_s]
+  mov edx, .st_a - .st_s
+  call _aeloxis_write
+  xor eax, eax
+cmd ui_clear 0 os
+    jmp .cl_a
+  .cl_s: db 27,"[2J",27,"[H"
+  .cl_a:
+  lea rsi, [.cl_s]
+  mov edx, .cl_a - .cl_s
+  call _aeloxis_write
+  xor eax, eax
+cmd ui_move 2 os
+  if ~ definite _ui_num_end
+    jmp _ui_num_skip
+    _ui_num:
+      push rbx
+      sub rsp, 16
+      lea rbx, [rsp+16]
+      mov ecx, 10
+    .d:
+      xor edx, edx
+      div ecx
+      add dl, 48
+      dec rbx
+      mov [rbx], dl
+      test eax, eax
+      jnz .d
+    .c:
+      lea rdx, [rsp+16]
+      cmp rbx, rdx
+      jae .e
+      mov al, [rbx]
+      mov [rdi], al
+      inc rdi
+      inc rbx
+      jmp .c
+    .e:
+      add rsp, 16
+      pop rbx
+      ret
+  _ui_num_skip:
+    _ui_num_end = 1
+  end if
+  if ~ definite _ui_move_end
+    jmp _ui_move_skip
+    _ui_move:
+      push rbx
+      sub rsp, 48
+      mov ebx, eax
+      mov edx, ecx
+      test ebx, ebx
+      jns .x
+      xor ebx, ebx
+    .x:
+      test edx, edx
+      jns .y
+      xor edx, edx
+    .y:
+      mov byte [rsp], 27
+      mov byte [rsp+1], 91
+      lea rdi, [rsp+2]
+      lea eax, [rdx+1]
+      call _ui_num
+      mov byte [rdi], 59
+      inc rdi
+      lea eax, [rbx+1]
+      call _ui_num
+      mov byte [rdi], 72
+      inc rdi
+      mov rsi, rsp
+      mov rdx, rdi
+      sub rdx, rsi
+      call _aeloxis_write
+      add rsp, 48
+      pop rbx
+      ret
+  _ui_move_skip:
+    _ui_move_end = 1
+  end if
+  call _ui_move
+  xor eax, eax
+cmd ui_text 3 os
+  if ~ definite _ui_num_end
+    jmp _ui_num_skip
+    _ui_num:
+      push rbx
+      sub rsp, 16
+      lea rbx, [rsp+16]
+      mov ecx, 10
+    .d:
+      xor edx, edx
+      div ecx
+      add dl, 48
+      dec rbx
+      mov [rbx], dl
+      test eax, eax
+      jnz .d
+    .c:
+      lea rdx, [rsp+16]
+      cmp rbx, rdx
+      jae .e
+      mov al, [rbx]
+      mov [rdi], al
+      inc rdi
+      inc rbx
+      jmp .c
+    .e:
+      add rsp, 16
+      pop rbx
+      ret
+  _ui_num_skip:
+    _ui_num_end = 1
+  end if
+  if ~ definite _ui_move_end
+    jmp _ui_move_skip
+    _ui_move:
+      push rbx
+      sub rsp, 48
+      mov ebx, eax
+      mov edx, ecx
+      test ebx, ebx
+      jns .x
+      xor ebx, ebx
+    .x:
+      test edx, edx
+      jns .y
+      xor edx, edx
+    .y:
+      mov byte [rsp], 27
+      mov byte [rsp+1], 91
+      lea rdi, [rsp+2]
+      lea eax, [rdx+1]
+      call _ui_num
+      mov byte [rdi], 59
+      inc rdi
+      lea eax, [rbx+1]
+      call _ui_num
+      mov byte [rdi], 72
+      inc rdi
+      mov rsi, rsp
+      mov rdx, rdi
+      sub rdx, rsi
+      call _aeloxis_write
+      add rsp, 48
+      pop rbx
+      ret
+  _ui_move_skip:
+    _ui_move_end = 1
+  end if
+  push rdx
+  call _ui_move
+  pop rsi
+  mov rdx, rsi
+  .l:
+  cmp byte [rdx], 0
+  je .e
+  inc rdx
+  jmp .l
+  .e:
+  sub rdx, rsi
+  call _aeloxis_write
+  xor eax, eax
+cmd ui_color 2 os
+  if ~ definite _ui_num_end
+    jmp _ui_num_skip
+    _ui_num:
+      push rbx
+      sub rsp, 16
+      lea rbx, [rsp+16]
+      mov ecx, 10
+    .d:
+      xor edx, edx
+      div ecx
+      add dl, 48
+      dec rbx
+      mov [rbx], dl
+      test eax, eax
+      jnz .d
+    .c:
+      lea rdx, [rsp+16]
+      cmp rbx, rdx
+      jae .e
+      mov al, [rbx]
+      mov [rdi], al
+      inc rdi
+      inc rbx
+      jmp .c
+    .e:
+      add rsp, 16
+      pop rbx
+      ret
+  _ui_num_skip:
+    _ui_num_end = 1
+  end if
+  if ~ definite _ui_sgr_end
+    jmp _ui_sgr_skip
+    _ui_sgr:
+      push rbx
+      sub rsp, 32
+      mov byte [rsp], 27
+      mov byte [rsp+1], 91
+      lea rdi, [rsp+2]
+      mov ebx, ecx
+      test eax, eax
+      js .def
+      mov word [rdi], '38'
+      test ebx, ebx
+      jnz .f
+      mov word [rdi], '48'
+    .f:
+      add rdi, 2
+      mov byte [rdi], 59
+      mov byte [rdi+1], 53
+      mov byte [rdi+2], 59
+      add rdi, 3
+      and eax, 255
+      call _ui_num
+      jmp .end
+    .def:
+      mov word [rdi], '39'
+      test ebx, ebx
+      jnz .d2
+      mov word [rdi], '49'
+    .d2:
+      add rdi, 2
+    .end:
+      mov byte [rdi], 109
+      inc rdi
+      mov rsi, rsp
+      mov rdx, rdi
+      sub rdx, rsi
+      call _aeloxis_write
+      add rsp, 32
+      pop rbx
+      ret
+  _ui_sgr_skip:
+    _ui_sgr_end = 1
+  end if
+  push rcx
+  mov ecx, 1
+  call _ui_sgr
+  pop rax
+  xor ecx, ecx
+  call _ui_sgr
+  xor eax, eax
+cmd ui_xyz 3 os
+  if ~ definite _ui_num_end
+    jmp _ui_num_skip
+    _ui_num:
+      push rbx
+      sub rsp, 16
+      lea rbx, [rsp+16]
+      mov ecx, 10
+    .d:
+      xor edx, edx
+      div ecx
+      add dl, 48
+      dec rbx
+      mov [rbx], dl
+      test eax, eax
+      jnz .d
+    .c:
+      lea rdx, [rsp+16]
+      cmp rbx, rdx
+      jae .e
+      mov al, [rbx]
+      mov [rdi], al
+      inc rdi
+      inc rbx
+      jmp .c
+    .e:
+      add rsp, 16
+      pop rbx
+      ret
+  _ui_num_skip:
+    _ui_num_end = 1
+  end if
+  if ~ definite _ui_xyz_end
+    jmp _ui_xyz_skip
+    _ui_xyz:
+      push rbx
+      push r12
+      push r13
+      push r14
+      sub rsp, 104
+      jmp .code
+    .k:
+      dq 0x4009ECBFB15B573F
+      dq 0xBFF8985F06F69446
+      dq 0xBFDFE90FF9724745
+      dq 0xBFEF013A92A30553
+      dq 0x3FFE0346DC5D6388
+      dq 0x3FA53F7CED916873
+      dq 0x3FAC84B5DCC63F14
+      dq 0xBFCA1CAC083126E9
+      dq 0x3FF0E978D4FDF3B6
+      dq 0x3F70101010101010
+      dq 0x3FDAAAAAAAAAAAAB
+      dq 0x3F69A5C37387B719
+      dq 0x4029D70A3D70A3D7
+      dq 0x3FF0E147AE147AE1
+      dq 0x3FAC28F5C28F5C29
+      dq 0x406FE00000000000
+      dq 0x3FE0000000000000
+      dq 0x0000000000000000
+      dq 0x3FF0000000000000
+    .code:
+      lea rbx, [.k]
+      mov r12d, esi
+      cvtsi2sd xmm0, eax
+      cvtsi2sd xmm1, ecx
+      cvtsi2sd xmm2, edx
+      movsd xmm3, [rbx+72]
+      mulsd xmm0, xmm3
+      mulsd xmm1, xmm3
+      mulsd xmm2, xmm3
+      xor r13d, r13d
+    .ch:
+      lea rax, [r13+r13*2]
+      lea r14, [rbx+rax*8]
+      movsd xmm3, [r14]
+      mulsd xmm3, xmm0
+      movsd xmm4, [r14+8]
+      mulsd xmm4, xmm1
+      addsd xmm3, xmm4
+      movsd xmm4, [r14+16]
+      mulsd xmm4, xmm2
+      addsd xmm3, xmm4
+      movsd xmm4, [rbx+136]
+      maxsd xmm3, xmm4
+      movsd xmm4, [rbx+144]
+      minsd xmm3, xmm4
+      movsd xmm5, [rbx+88]
+      comisd xmm5, xmm3
+      jb .pw
+      mulsd xmm3, [rbx+96]
+      jmp .sc
+    .pw:
+      movsd [rsp+64], xmm3
+      fld qword [rbx+80]
+      fld qword [rsp+64]
+      fyl2x
+      fld st0
+      frndint
+      fsub st1, st0
+      fxch
+      f2xm1
+      fld1
+      faddp
+      fscale
+      fstp st1
+      fstp qword [rsp+72]
+      movsd xmm3, [rsp+72]
+      mulsd xmm3, [rbx+104]
+      subsd xmm3, [rbx+112]
+    .sc:
+      mulsd xmm3, [rbx+120]
+      addsd xmm3, [rbx+128]
+      cvttsd2si eax, xmm3
+      test eax, eax
+      jns .p
+      xor eax, eax
+    .p:
+      cmp eax, 255
+      jbe .q
+      mov eax, 255
+    .q:
+      mov [rsp+r13*4], eax
+      inc r13d
+      cmp r13d, 3
+      jb .ch
+      mov byte [rsp+16], 27
+      mov byte [rsp+17], 91
+      lea rdi, [rsp+18]
+      mov word [rdi], '38'
+      test r12d, r12d
+      jnz .f
+      mov word [rdi], '48'
+    .f:
+      mov byte [rdi+2], 59
+      mov byte [rdi+3], 50
+      mov byte [rdi+4], 59
+      add rdi, 5
+      mov eax, [rsp]
+      call _ui_num
+      mov byte [rdi], 59
+      inc rdi
+      mov eax, [rsp+4]
+      call _ui_num
+      mov byte [rdi], 59
+      inc rdi
+      mov eax, [rsp+8]
+      call _ui_num
+      mov byte [rdi], 109
+      inc rdi
+      lea rsi, [rsp+16]
+      mov rdx, rdi
+      sub rdx, rsi
+      call _aeloxis_write
+      add rsp, 104
+      pop r14
+      pop r13
+      pop r12
+      pop rbx
+      ret
+  _ui_xyz_skip:
+    _ui_xyz_end = 1
+  end if
+  mov esi, 1
+  call _ui_xyz
+  xor eax, eax
+cmd ui_bgxyz 3 os
+  if ~ definite _ui_num_end
+    jmp _ui_num_skip
+    _ui_num:
+      push rbx
+      sub rsp, 16
+      lea rbx, [rsp+16]
+      mov ecx, 10
+    .d:
+      xor edx, edx
+      div ecx
+      add dl, 48
+      dec rbx
+      mov [rbx], dl
+      test eax, eax
+      jnz .d
+    .c:
+      lea rdx, [rsp+16]
+      cmp rbx, rdx
+      jae .e
+      mov al, [rbx]
+      mov [rdi], al
+      inc rdi
+      inc rbx
+      jmp .c
+    .e:
+      add rsp, 16
+      pop rbx
+      ret
+  _ui_num_skip:
+    _ui_num_end = 1
+  end if
+  if ~ definite _ui_xyz_end
+    jmp _ui_xyz_skip
+    _ui_xyz:
+      push rbx
+      push r12
+      push r13
+      push r14
+      sub rsp, 104
+      jmp .code
+    .k:
+      dq 0x4009ECBFB15B573F
+      dq 0xBFF8985F06F69446
+      dq 0xBFDFE90FF9724745
+      dq 0xBFEF013A92A30553
+      dq 0x3FFE0346DC5D6388
+      dq 0x3FA53F7CED916873
+      dq 0x3FAC84B5DCC63F14
+      dq 0xBFCA1CAC083126E9
+      dq 0x3FF0E978D4FDF3B6
+      dq 0x3F70101010101010
+      dq 0x3FDAAAAAAAAAAAAB
+      dq 0x3F69A5C37387B719
+      dq 0x4029D70A3D70A3D7
+      dq 0x3FF0E147AE147AE1
+      dq 0x3FAC28F5C28F5C29
+      dq 0x406FE00000000000
+      dq 0x3FE0000000000000
+      dq 0x0000000000000000
+      dq 0x3FF0000000000000
+    .code:
+      lea rbx, [.k]
+      mov r12d, esi
+      cvtsi2sd xmm0, eax
+      cvtsi2sd xmm1, ecx
+      cvtsi2sd xmm2, edx
+      movsd xmm3, [rbx+72]
+      mulsd xmm0, xmm3
+      mulsd xmm1, xmm3
+      mulsd xmm2, xmm3
+      xor r13d, r13d
+    .ch:
+      lea rax, [r13+r13*2]
+      lea r14, [rbx+rax*8]
+      movsd xmm3, [r14]
+      mulsd xmm3, xmm0
+      movsd xmm4, [r14+8]
+      mulsd xmm4, xmm1
+      addsd xmm3, xmm4
+      movsd xmm4, [r14+16]
+      mulsd xmm4, xmm2
+      addsd xmm3, xmm4
+      movsd xmm4, [rbx+136]
+      maxsd xmm3, xmm4
+      movsd xmm4, [rbx+144]
+      minsd xmm3, xmm4
+      movsd xmm5, [rbx+88]
+      comisd xmm5, xmm3
+      jb .pw
+      mulsd xmm3, [rbx+96]
+      jmp .sc
+    .pw:
+      movsd [rsp+64], xmm3
+      fld qword [rbx+80]
+      fld qword [rsp+64]
+      fyl2x
+      fld st0
+      frndint
+      fsub st1, st0
+      fxch
+      f2xm1
+      fld1
+      faddp
+      fscale
+      fstp st1
+      fstp qword [rsp+72]
+      movsd xmm3, [rsp+72]
+      mulsd xmm3, [rbx+104]
+      subsd xmm3, [rbx+112]
+    .sc:
+      mulsd xmm3, [rbx+120]
+      addsd xmm3, [rbx+128]
+      cvttsd2si eax, xmm3
+      test eax, eax
+      jns .p
+      xor eax, eax
+    .p:
+      cmp eax, 255
+      jbe .q
+      mov eax, 255
+    .q:
+      mov [rsp+r13*4], eax
+      inc r13d
+      cmp r13d, 3
+      jb .ch
+      mov byte [rsp+16], 27
+      mov byte [rsp+17], 91
+      lea rdi, [rsp+18]
+      mov word [rdi], '38'
+      test r12d, r12d
+      jnz .f
+      mov word [rdi], '48'
+    .f:
+      mov byte [rdi+2], 59
+      mov byte [rdi+3], 50
+      mov byte [rdi+4], 59
+      add rdi, 5
+      mov eax, [rsp]
+      call _ui_num
+      mov byte [rdi], 59
+      inc rdi
+      mov eax, [rsp+4]
+      call _ui_num
+      mov byte [rdi], 59
+      inc rdi
+      mov eax, [rsp+8]
+      call _ui_num
+      mov byte [rdi], 109
+      inc rdi
+      lea rsi, [rsp+16]
+      mov rdx, rdi
+      sub rdx, rsi
+      call _aeloxis_write
+      add rsp, 104
+      pop r14
+      pop r13
+      pop r12
+      pop rbx
+      ret
+  _ui_xyz_skip:
+    _ui_xyz_end = 1
+  end if
+  xor esi, esi
+  call _ui_xyz
+  xor eax, eax
+cmd ui_reset 0 os
+    jmp .rs_a
+  .rs_s: db 27,"[0m"
+  .rs_a:
+  lea rsi, [.rs_s]
+  mov edx, .rs_a - .rs_s
+  call _aeloxis_write
+  xor eax, eax
+cmd ui_cursor 1 os
+  jmp .a
+  .on: db 27,"[?25h"
+  .off: db 27,"[?25l"
+  .a:
+  lea rsi, [.off]
+  test rax, rax
+  jz .w
+  lea rsi, [.on]
+  .w:
+  mov edx, 6
+  call _aeloxis_write
+  xor eax, eax
+cmd ui_box 4 os
+  if ~ definite _ui_num_end
+    jmp _ui_num_skip
+    _ui_num:
+      push rbx
+      sub rsp, 16
+      lea rbx, [rsp+16]
+      mov ecx, 10
+    .d:
+      xor edx, edx
+      div ecx
+      add dl, 48
+      dec rbx
+      mov [rbx], dl
+      test eax, eax
+      jnz .d
+    .c:
+      lea rdx, [rsp+16]
+      cmp rbx, rdx
+      jae .e
+      mov al, [rbx]
+      mov [rdi], al
+      inc rdi
+      inc rbx
+      jmp .c
+    .e:
+      add rsp, 16
+      pop rbx
+      ret
+  _ui_num_skip:
+    _ui_num_end = 1
+  end if
+  if ~ definite _ui_move_end
+    jmp _ui_move_skip
+    _ui_move:
+      push rbx
+      sub rsp, 48
+      mov ebx, eax
+      mov edx, ecx
+      test ebx, ebx
+      jns .x
+      xor ebx, ebx
+    .x:
+      test edx, edx
+      jns .y
+      xor edx, edx
+    .y:
+      mov byte [rsp], 27
+      mov byte [rsp+1], 91
+      lea rdi, [rsp+2]
+      lea eax, [rdx+1]
+      call _ui_num
+      mov byte [rdi], 59
+      inc rdi
+      lea eax, [rbx+1]
+      call _ui_num
+      mov byte [rdi], 72
+      inc rdi
+      mov rsi, rsp
+      mov rdx, rdi
+      sub rdx, rsi
+      call _aeloxis_write
+      add rsp, 48
+      pop rbx
+      ret
+  _ui_move_skip:
+    _ui_move_end = 1
+  end if
+  if ~ definite _ui_rep_end
+    jmp _ui_rep_skip
+    _ui_rep:
+      push rbx
+      sub rsp, 208
+      test ecx, ecx
+      jle .z
+      cmp ecx, 200
+      jbe .ok
+      mov ecx, 200
+    .ok:
+      mov rdi, rsp
+      mov ebx, ecx
+      rep stosb
+      mov rsi, rsp
+      mov edx, ebx
+      call _aeloxis_write
+    .z:
+      add rsp, 208
+      pop rbx
+      ret
+  _ui_rep_skip:
+    _ui_rep_end = 1
+  end if
+  if ~ definite _ui_box_end
+    jmp _ui_box_skip
+    _ui_box:
+      push rbx
+      push r12
+      push r13
+      push r14
+      push r15
+      mov ebx, eax
+      mov r12d, ecx
+      mov r13d, edx
+      mov r14d, r8d
+      cmp r13d, 2
+      jl .out
+      cmp r14d, 2
+      jl .out
+      mov eax, ebx
+      mov ecx, r12d
+      call _ui_move
+      mov al, 43
+      mov ecx, 1
+      call _ui_rep
+      mov al, 45
+      lea ecx, [r13-2]
+      call _ui_rep
+      mov al, 43
+      mov ecx, 1
+      call _ui_rep
+      mov r15d, 1
+    .rows:
+      lea ecx, [r14-1]
+      cmp r15d, ecx
+      jae .bottom
+      mov eax, ebx
+      lea ecx, [r12+r15]
+      call _ui_move
+      mov al, 124
+      mov ecx, 1
+      call _ui_rep
+      lea eax, [rbx+r13-1]
+      lea ecx, [r12+r15]
+      call _ui_move
+      mov al, 124
+      mov ecx, 1
+      call _ui_rep
+      inc r15d
+      jmp .rows
+    .bottom:
+      mov eax, ebx
+      lea ecx, [r12+r14-1]
+      call _ui_move
+      mov al, 43
+      mov ecx, 1
+      call _ui_rep
+      mov al, 45
+      lea ecx, [r13-2]
+      call _ui_rep
+      mov al, 43
+      mov ecx, 1
+      call _ui_rep
+    .out:
+      pop r15
+      pop r14
+      pop r13
+      pop r12
+      pop rbx
+      xor eax, eax
+      ret
+  _ui_box_skip:
+    _ui_box_end = 1
+  end if
+  call _ui_box
+cmd ui_key 0 os
+  if ~ definite _io_read_end
+    jmp _io_read_skip
+    _io_read:
+    if TARGET = 1
+      push rbx
+      mov rbx, rsp
+      and rsp, -16
+      sub rsp, 64
+      mov [rsp+48], rsi
+      mov [rsp+56], rdx
+      mov ecx, -10
+      call [GetStdHandle]
+      mov rcx, rax
+      mov rdx, [rsp+48]
+      mov r8d, [rsp+56]
+      lea r9, [rsp+40]
+      mov qword [rsp+32], 0
+      call [ReadFile]
+      test eax, eax
+      jz .err
+      mov eax, [rsp+40]
+      jmp .out
+    .err:
+      mov rax, -1
+    .out:
+      mov rsp, rbx
+      pop rbx
+      ret
+    else
+      mov edx, edx
+      xor eax, eax
+      xor edi, edi
+      syscall
+      ret
+    end if
+  _io_read_skip:
+    _io_read_end = 1
+  end if
+  if ~ definite _io_getc_end
+    jmp _io_getc_skip
+    _io_getc:
+      sub rsp, 24
+      lea rsi, [rsp]
+      mov edx, 1
+      call _io_read
+      cmp rax, 1
+      jne .e
+      movzx eax, byte [rsp]
+      add rsp, 24
+      ret
+    .e:
+      mov rax, -1
+      add rsp, 24
+      ret
+  _io_getc_skip:
+    _io_getc_end = 1
+  end if
+  call _io_getc
+cmd ui_cols 0 os
+  if ~ definite _ui_size_end
+    jmp _ui_size_skip
+    _ui_size:
+    if TARGET = 2
+      sub rsp, 24
+      mov eax, 16
+      mov edi, 1
+      mov esi, 5413h
+      mov rdx, rsp
+      syscall
+      test eax, eax
+      jnz .def
+      movzx edx, word [rsp]
+      movzx eax, word [rsp+2]
+      test eax, eax
+      jz .def
+      test edx, edx
+      jz .def
+      add rsp, 24
+      ret
+    .def:
+      mov eax, 80
+      mov edx, 24
+      add rsp, 24
+      ret
+    else
+      push rbx
+      push rsi
+      mov rsi, rsp
+      and rsp, -16
+      sub rsp, 80
+      mov ecx, -11
+      call [GetStdHandle]
+      mov rcx, rax
+      lea rdx, [rsp+32]
+      call [GetConsoleScreenBufferInfo]
+      test eax, eax
+      jz .def
+      movsx eax, word [rsp+46]
+      movsx ecx, word [rsp+42]
+      sub eax, ecx
+      inc eax
+      movsx edx, word [rsp+48]
+      movsx ecx, word [rsp+44]
+      sub edx, ecx
+      inc edx
+      jmp .out
+    .def:
+      mov eax, 80
+      mov edx, 24
+    .out:
+      mov rsp, rsi
+      pop rsi
+      pop rbx
+      ret
+    end if
+  _ui_size_skip:
+    _ui_size_end = 1
+  end if
+  call _ui_size
+cmd ui_rows 0 os
+  if ~ definite _ui_size_end
+    jmp _ui_size_skip
+    _ui_size:
+    if TARGET = 2
+      sub rsp, 24
+      mov eax, 16
+      mov edi, 1
+      mov esi, 5413h
+      mov rdx, rsp
+      syscall
+      test eax, eax
+      jnz .def
+      movzx edx, word [rsp]
+      movzx eax, word [rsp+2]
+      test eax, eax
+      jz .def
+      test edx, edx
+      jz .def
+      add rsp, 24
+      ret
+    .def:
+      mov eax, 80
+      mov edx, 24
+      add rsp, 24
+      ret
+    else
+      push rbx
+      push rsi
+      mov rsi, rsp
+      and rsp, -16
+      sub rsp, 80
+      mov ecx, -11
+      call [GetStdHandle]
+      mov rcx, rax
+      lea rdx, [rsp+32]
+      call [GetConsoleScreenBufferInfo]
+      test eax, eax
+      jz .def
+      movsx eax, word [rsp+46]
+      movsx ecx, word [rsp+42]
+      sub eax, ecx
+      inc eax
+      movsx edx, word [rsp+48]
+      movsx ecx, word [rsp+44]
+      sub edx, ecx
+      inc edx
+      jmp .out
+    .def:
+      mov eax, 80
+      mov edx, 24
+    .out:
+      mov rsp, rsi
+      pop rsi
+      pop rbx
+      ret
+    end if
+  _ui_size_skip:
+    _ui_size_end = 1
+  end if
+  call _ui_size
+  mov eax, edx

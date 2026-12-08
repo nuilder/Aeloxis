@@ -1,0 +1,182 @@
+mov rax, rbx
+mov eax, 12345678h
+mov rax, 1122334455667788h
+mov r15, 5
+mov r12d, 7
+mov al, 5
+mov ax, 1234h
+mov [rax], rbx
+mov [rax+8], rbx
+mov [rax+1000h], rbx
+mov [rax+rbx*8], rcx
+mov [rax+rbx*8+10h], rcx
+mov [rsp], rax
+mov [rsp+8], rax
+mov [r12], rax
+mov [r13], rax
+mov [r13+0], rax
+mov rax, [rbp-8]
+mov rax, [rip+10h]
+mov rax, [10h]
+mov [rax], dword 5
+mov qword [rax], 5
+mov byte [rax], 5
+mov word [rax], 5
+add rax, 5
+add rax, 1000h
+add eax, 1000h
+add al, 5
+add ax, 1000h
+add rax, rbx
+add [rax], rbx
+add rbx, [rax]
+sub rsp, 8
+sub rsp, 1000h
+cmp rax, 5
+cmp rax, 1000h
+cmp rax, rbx
+cmp [rax], rbx
+and rax, rcx
+or rax, rcx
+xor eax, eax
+xor r8d, r8d
+test rax, rax
+test al, 1
+test eax, 100h
+test rax, 100h
+test byte [rax], 1
+test dword [rax], 100h
+neg rax
+not rax
+mul rbx
+imul rbx
+imul rax, rbx
+imul rax, rbx, 5
+imul rax, rbx, 1000h
+div rcx
+idiv rcx
+inc rax
+dec qword [rax]
+inc byte [rax]
+shl rax, 3
+shl rax, cl
+shr rax, 1
+sar rax, cl
+rol rax, 5
+ror rax, cl
+push rax
+push r12
+push 5
+push 1000h
+pop rbx
+pop r15
+call rax
+jmp rax
+call qword [rax]
+jmp qword [rax+8]
+lea rax, [rbx+rcx*4+8]
+lea rax, [rip+4]
+movzx eax, byte [rax]
+movzx eax, al
+movsx rax, word [rbx]
+movsxd rax, ecx
+movsxd rax, dword [rbx]
+cmove rax, rbx
+cmovg rax, [rbx]
+setc al
+sete byte [rax]
+xchg rax, rbx
+xchg [rax], rbx
+bswap rax
+bswap r9
+bt rax, 5
+bt rax, rcx
+bsr rax, rbx
+bsf rax, rbx
+popcnt rax, rbx
+lzcnt rax, rbx
+tzcnt rax, rbx
+cpuid
+rdtsc
+rdtscp
+syscall
+xgetbv
+pause
+nop
+cqo
+cdq
+cdqe
+leave
+cld
+std
+clc
+stc
+movsb
+movsq
+rep movsq
+rep stosb
+lodsb
+scasb
+cmpsb
+lock xadd [rax], rcx
+lock cmpxchg [r8], rdx
+lock add [rax], rcx
+cmpxchg [rax], rdx
+mfence
+lfence
+sfence
+prefetcht0 [rax]
+clflush [rax]
+ud2
+int3
+mov rax, cr0
+mov cr3, rax
+hlt
+cli
+sti
+in al, dx
+out dx, al
+in al, 5
+out 5, al
+rdmsr
+wrmsr
+wbinvd
+invlpg [rax]
+sgdt [rax]
+lidt [rax]
+iretq
+mov ax, bx
+mov word [rax], bx
+add ax, bx
+mov rax, qword [rsp+rax*8+100h]
+movups xmm0, [rax]
+movdqa xmm1, xmm2
+addsd xmm0, xmm1
+cvtsi2sd xmm0, rax
+cvttsd2si rax, xmm0
+movq xmm0, rax
+movq rax, xmm0
+pxor xmm0, xmm0
+pshufd xmm0, xmm1, 0Eh
+sqrtsd xmm0, xmm1
+ucomisd xmm0, xmm1
+jmp $+2
+jz $+2
+jnz $+100h
+call $+5
+loop $+2
+jrcxz $+2
+shld rax, rbx, 5
+shrd rax, rbx, cl
+pext rax, rbx, rcx
+pdep rax, rbx, rcx
+crc32 rax, rcx
+rdrand rax
+rdseed rax
+fld qword [rax]
+fstp qword [rax]
+fadd st0, st1
+fninit
+movnti [rax], rcx
+xadd [rax], rcx
+enter 8, 0
