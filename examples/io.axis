@@ -8,6 +8,10 @@ scr n = input_num()
 print(n * 2)
 prints("text? ")
 scr len = input_line(buf, 256)
+if len < 0: {
+  print("(no more input)")
+  len = 0
+}
 out_bytes(buf, len)
 put_char(10)
 file_write("hello.txt", buf, len)

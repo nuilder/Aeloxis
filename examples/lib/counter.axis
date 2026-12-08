@@ -1,3 +1,4 @@
+# a LIBRARY file: it cannot be compiled alone (self.name only exists inside a loaded group) - see ../load_files.axis.
 # a library file: only declarations (pub / scr / con / function). The main file loads it.
 # No in: lines needed here for the build (the main file decides), but they are fine for the IDE check.
 in:os

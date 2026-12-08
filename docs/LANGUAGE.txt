@@ -1,4 +1,4 @@
-Aeloxis - what works today (engine v0.54)
+Aeloxis - what works today (engine v1.0.1).  The sections are in order of arrival: "NEW IN vX" says when a feature came; a later section wins over an earlier one.
 
 Declare     pub/scr name [type] = value        types: int byte word dword qword float bool str ptr arr mcode
             pub a, b = value                    several names
@@ -413,8 +413,7 @@ float           real decimal arithmetic.  A number with a dot (0.1, 2.5, 1e20) i
             see its type; very large / small ones use e notation (1e+20); inf and nan print as inf / nan.
             The in:math commands named f_... (f_sqrt, f_add, ...) give floats too, so  print(f_sqrt(2.0) + 1)  works.
             New  f_bits(x)  = the 64 raw bits of a float as a whole number,  f_frombits(n)  = the way back.
-Limits      % on a float is an error (use in:math).  Function parameters and function results are not tracked as
-            floats yet: inside  function f(x)  the x is an int; keep decimals in variables / f_ commands.
+Limits      % on a float is an error (use in:math).  (Float parameters and results work since v0.66: function f(x float) float: { ... }.)
             x++ on a float changes its bits (use x = x + 1.0).  Floats are x86-64 only (x86-32 / ARM64 give a clear error).
             Division by 0.0 follows IEEE (inf / nan, no crash); int division by 0 is still the safe error.
 
@@ -839,3 +838,19 @@ v1.0  — the first stable release.  Everything above (v0.1 .. v0.72) is frozen 
         Honest notes: the Windows paths (protect crash handler, stack, multicore) are written but were not run on real Windows.
         The alloc arena is fixed (default 64 MB, -i ARENA_MB=n).  test/ir_equiv_test compares with an old baseline and fails (known, unrelated to the language).
         Speed: measured only against our own earlier versions and gcc on a few loops (see v0.68-v0.70) ; no general "faster than C" claim.
+
+v1.0.1 — fixes after the first outside review (the review was right about these):
+        * file_append(path, p, n) was in this manual but did not exist.  It exists now (Linux O_APPEND; Windows FILE_APPEND_DATA, assembled, not run).  needs in:os + in:io.
+        * out_bytes / the write helper ignored a negative length and wrote the whole arena (67 MB of zero bytes when input_line returned -1 at the end of
+          the input).  A length <= 0 now writes nothing.  examples/io.axis checks the end of the input.
+        * A Linux .o (TARGET=5) now carries .note.GNU-stack, so  ld -shared  /  gcc -shared  make a .so that loads without  -z noexecstack.
+        * examples: showcase/hello.axis was missing in:os.  lib/counter.axis is a LIBRARY for load()/main:lib:counter - it cannot be compiled alone
+          (self.name only exists inside a loaded group).  test/examples_test.py now builds every example the right way.
+        * The version text is 1.0.1 everywhere (the manual header said v0.54).
+
+THE HONEST DESIGN LIMITS (read this before you call it "like Lua / Python"):
+        * There is NO operator precedence: a + b * c is read left to right.  Always write (a + (b * c)).
+        * Parameters and loop counters are global by name (the compiler saves and restores them around calls, but two functions that use the same
+          name share one variable).  Loop counters too: nested loops need different names.
+        * It reads like Lua/Python, but it behaves like an assembler with long lines: no closures, no local scope per function body, no garbage collector.
+        * That is on purpose (speed, tiny output) but it is closer to assembly than to Lua.  Per-function variables are planned, not done.
