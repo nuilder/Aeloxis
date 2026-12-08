@@ -1,7 +1,11 @@
-c/out/
+source/c/out/
 *.o
 __pycache__/
-/aeloxisc
-/aeloxisc.exe
-/photon/photon
-/tools/axlib
+/source/aeloxisc
+/source/aeloxisc.exe
+/source/photon/photon
+/source/tools/axlib
+source/installer/*.exe
+source/installer/payload.zip
+source/payload.zip
+source/inc/

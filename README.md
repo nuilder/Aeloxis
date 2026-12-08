@@ -1,6 +1,6 @@
 # Aeloxis
 
-A small, fast, assembler-close language with a simple Lua/Python-like look. It is NOT Lua semantics: no operator precedence (always parenthesize), parameters and loop counters are global by name, no closures. See docs/LANGUAGE.txt ("honest design limits"). Compiler written in fasm2,
+A small, fast, assembler-close language with a simple Lua/Python-like look. It is NOT Lua semantics: no operator precedence (always parenthesize), parameters and loop counters are global by name, no closures. See source/payload/docs/LANGUAGE.txt ("honest design limits"). Compiler written in fasm2,
 IDE and setup written in C.
 
 ![Aeloxis demo](docs/demo.gif)
@@ -15,7 +15,7 @@ IDE and setup written in C.
 - **No OS needed:** leave out `in:os` and the program never touches an OS.
 
 Speed example (measured on one machine, no comparison with other languages is claimed):
-50 million function calls in a loop run in about 156 ms. Source: `examples/showcase/`.
+50 million function calls in a loop run in about 156 ms. Source: [`source/payload/examples/showcase/`](source/payload/examples/showcase).
 
 Note: the assembling step is still done by fasmg today. Photon, our own assembler, is in progress and not part of 1.0. Parallel work in 1.0: `hardware:cpu:core:do.all { }` ; `thread:` blocks are planned for 1.1.
 
@@ -36,25 +36,37 @@ What changed in 1.0.1: `file_append` now exists (the manual listed it but it did
 
 Linux:
 
-    cd aeloxis/linux
+    cd source/payload/aeloxis/linux
     ./aeloxisc -S ../../examples/hello.axis > hello.asm
     INCLUDE=../include ./fasmg -i TARGET=2 hello.asm hello.elf
 
 Windows: run `aeloxis-setup.exe`, or use `aeloxis\build.bat file.axis exe`.
 
-See `docs/` and `examples/` for the language.
+See `source/payload/docs/` and `source/payload/examples/` for the language.
 
 ## Build from source
 
+    cd source
     export INCLUDE=$PWD/tc/include
-    tc/fasmg.x64 src/main.asm aeloxisc            # the compiler (Linux)
+    tc/fasmg.x64 src/main.asm aeloxisc              # the compiler (Linux)
     tc/fasmg.x64 -i OS=1 src/main.asm aeloxisc.exe  # the compiler (Windows)
-    sh tools/mkbin.sh                              # the packages inc/*.bin from inc_src/
-    sh test/run_all.sh                             # all tests (python3, gcc and clang needed for some)
-    sh tools/release.sh                            # IDE + setup + payload (clang, lld-link)
+    sh tools/mkbin.sh                               # the packages inc/*.bin from inc_src/
+    sh test/run_all.sh                              # all tests (python3, gcc, clang needed for some)
+    sh tools/release.sh                             # IDE + setup + payload (clang, lld-link)
 
-Layout: `src/` compiler (fasm2) | `c/` IDE and setup (C) | `inc_src/` package sources | `test/` tests | `tools/` generators |
-`photon/` our own assembler (in progress, not used yet) | `tc/` fasmg and fasm2 includes (third party) | `aeloxis/`, `aeloxiside/` the release files.
+## Folders
+
+| Folder | What is in it |
+|---|---|
+| `downloads/` | ready-made setup (Windows) and Linux packages, every version kept |
+| `docs/` | the demo GIF |
+| `source/src/` | the compiler (fasm2) |
+| `source/c/` | the IDE and the setup program (C) |
+| `source/inc_src/` | sources of the packages (`in:math`, `in:io`, ...) |
+| `source/test/`, `source/tools/` | tests and generators |
+| `source/photon/` | our own assembler (in progress, not used yet) |
+| `source/tc/` | fasmg and fasm2 includes (third party) |
+| `source/payload/` | what the setup installs: `aeloxis/` (compiler, libs), `aeloxiside/` (IDE), `docs/` (manual), `examples/` |
 
 ## Contributing
 

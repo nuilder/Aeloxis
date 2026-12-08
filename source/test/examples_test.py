@@ -5,7 +5,7 @@ import os, re, subprocess, sys, tempfile, glob
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 env = dict(os.environ, INCLUDE=R + '/tc/include')
 D = tempfile.mkdtemp(); bad = 0; n = 0
-files = sorted(glob.glob(R + '/examples/*.axis') + glob.glob(R + '/examples/showcase/*.axis'))
+files = sorted(glob.glob(R + '/payload/examples/*.axis') + glob.glob(R + '/payload/examples/showcase/*.axis'))
 for f in files:
     txt = open(f).read()
     if 'cl_open' in txt: continue                       # OpenCL.dll : Windows only
