@@ -15,6 +15,14 @@ So please read it as an experiment, not as a finished product: it is fast on the
 (see "honest design limits" in `source/payload/docs/LANGUAGE.txt`), and the Windows parts were written but not all run on real Windows.
 Bug reports, wild ideas and pull requests are welcome.
 
+## Show us what you made
+
+If you take it and try it, **please show us what you built**: open an issue or a pull request with your code, a screenshot or a short note.
+Even a failed experiment is useful. People have already used it to write a **ray-tracing (RT) renderer** and a **light-wave simulation**,
+and we would like to see more (games, tools, boot sectors, strange things).
+We also welcome **co-development**: if you want to build a part together (a backend, a package, the IDE, Photon), say so in an issue.
+(We have not benchmarked these programs against other languages, so no speed claim is made for them.)
+
 ## What makes it different
 
 - **Assembler speed, Lua-easy syntax.** `while`, `for`, `function`, `if`, no types to declare, no header files.
