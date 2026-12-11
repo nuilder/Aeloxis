@@ -417,6 +417,34 @@ is_in_os:
     mov eax, 11                             ; in:checked : + - * stop the program on overflow
     jmp .out
 .pk:
+    push rsi                                ; in:nofx / in:noinline ... : one optimisation off
+    mov rdx, [rsi+2*TOKEN_SIZE+8]
+    mov ecx, [rsi+2*TOKEN_SIZE+16]
+    lea r8, [knob_table]
+.kn:
+    cmp qword [r8], 0
+    je .kn_none
+    push rcx
+    push rdx
+    push r8
+    mov rsi, rdx
+    mov rdx, [r8]
+    call str_eq_slice
+    pop r8
+    pop rdx
+    pop rcx
+    test eax, eax
+    jnz .kn_hit
+    add r8, 16
+    jmp .kn
+.kn_hit:
+    mov eax, [r8+8]
+    or [cg_off], eax
+    pop rsi
+    mov eax, 14
+    jmp .out
+.kn_none:
+    pop rsi
     mov eax, 9                              ; ชื่ออื่น = แพ็กเกจ inc/NAME.inc
     jmp .out
 .no:
@@ -1804,6 +1832,8 @@ parse_statement_inner:
     call is_in_os                  ; 1 = in:os  2 = in:linux  3 = in:windows  4 = in:cpu  5 = in:time
     cmp eax, 4
     je .in_cpu
+    cmp eax, 14
+    je .inos_any                   ; in:nofx ... : the flag was set while reading the line
     cmp eax, 9
     jne .not_pkg
     call pk_use                    ; in:ชื่ออื่น : แพ็กเกจ inc/ชื่อ.inc (kind: lib = ไลบรารีให้ภาษาอื่นเรียก)

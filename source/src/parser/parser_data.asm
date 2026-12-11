@@ -159,3 +159,15 @@ grp_pend_head dq 0
 grp_pend_tail dq 0
 
 hint_loadfile db 'a loaded file can only contain declarations: pub / scr / con / function (no print, return, if, while) - put those lines in the main file', 0
+
+; optimisation switches (in:nofx ...) : name, bit of cg_off  (tools/axopt.py turns them off one by one to find the best mix)
+knob_table:
+    dq kn_fold, 1, kn_fx, 2, kn_divk, 4, kn_nosave, 8, kn_inline, 16, kn_reg, 32, kn_peep, 64, kn_branch, 256, 0, 0
+kn_fold db 'nofold',0
+kn_fx db 'nofx',0
+kn_divk db 'nodivk',0
+kn_nosave db 'nonosave',0
+kn_inline db 'noinline',0
+kn_reg db 'noreg',0
+kn_peep db 'nopeep',0
+kn_branch db 'nobranch',0

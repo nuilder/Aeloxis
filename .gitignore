@@ -20,3 +20,4 @@ bench/c_harmonic
 bench/c_mandel
 bench/c_matmul
 bench/table.md
+source/c/linux/out/

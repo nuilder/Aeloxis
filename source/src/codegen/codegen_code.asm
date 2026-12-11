@@ -749,6 +749,82 @@ cg_find_func:
 ; float : ค่าเป็นทศนิยม (double 64 บิตใน rax) ถ้า  เลขมีจุด / ตัวแปรที่ถูกกำหนดเป็น float / + - * / ที่มีข้างใดเป็น float / -float
 ;   ตัวแปรเป็น float ถ้าประกาศ float หรือเคยถูกกำหนดค่าเป็น float (ธง 4 ใน cg_sv_tab) ; int ที่ถูกเก็บลงตัวแปร float แปลงให้เอง
 ; ---------------------------------------------------------------
+; list that holds floats (flag 16 on the list name): l[i] reads a float, l[i] = v turns an int into a float
+cg_list_isf:                      ; rdi = CALL -> eax = 1 when it is list_get(l, i) and l holds floats
+    push rdi
+    mov rsi, [rdi+8]
+    mov ecx, [rdi+16]
+    lea rdx, [bin_list_get]
+    call str_eq_slice
+    pop rdi
+    test eax, eax
+    jz .no
+    mov rax, [rdi+24]
+    test rax, rax
+    jz .no
+    cmp dword [rax], N_IDENT
+    jne .no
+    mov rsi, [rax+8]
+    mov edx, [rax+16]
+    call cg_sv_get
+    shr eax, 4
+    and eax, 1
+    ret
+.no:
+    xor eax, eax
+    ret
+
+cg_is_lput:                       ; rdi = CALL -> eax = 1 when list_put / list_set / list_push
+    push rbx
+    mov rbx, rdi
+    lea rdx, [bin_list_put]
+    mov rsi, [rbx+8]
+    mov ecx, [rbx+16]
+    call str_eq_slice
+    test eax, eax
+    jnz .y
+    lea rdx, [bin_list_set]
+    mov rsi, [rbx+8]
+    mov ecx, [rbx+16]
+    call str_eq_slice
+    test eax, eax
+    jnz .y
+    lea rdx, [bin_list_push]
+    mov rsi, [rbx+8]
+    mov ecx, [rbx+16]
+    call str_eq_slice
+.y:
+    pop rbx
+    ret
+
+; cg_lconv(rbx = CALL, rdi = argument just evaluated into rax) : the value stored into a float list becomes a float
+cg_lconv:
+    push rdi
+    push rbx
+    mov rdi, rbx
+    call cg_is_lput
+    pop rbx
+    pop rdi
+    test eax, eax
+    jz .r
+    cmp qword [rdi+56], 0         ; only the last argument (the value)
+    jne .r
+    cmp rdi, [rbx+24]
+    je .r
+    mov rax, [rbx+24]
+    cmp dword [rax], N_IDENT
+    jne .r
+    push rdi
+    mov rsi, [rax+8]
+    mov edx, [rax+16]
+    call cg_sv_get
+    pop rdi
+    test eax, 16
+    jz .r
+    jmp cg_toflt
+.r:
+    ret
+
 cg_isf:                           ; rdi = นิพจน์ -> eax = 1 ถ้าเป็น float
     test rdi, rdi
     jz .no
@@ -769,6 +845,11 @@ cg_isf:                           ; rdi = นิพจน์ -> eax = 1 ถ้�
     xor eax, eax
     ret
 .call:                            ; คำสั่งของ in:math ชื่อ f_... คืนค่า float (ยกเว้น f_lt f_le f_gt f_ge f_eq f_isnan f_isinf f_toint)
+    push rdi                      ; list_get of a list that holds floats : float
+    call cg_list_isf
+    pop rdi
+    test eax, eax
+    jnz .yes
     push rdi                      ; function name ... float : a user function that gives a float back
     mov rsi, [rdi+8]
     mov edx, [rdi+16]
@@ -1185,6 +1266,8 @@ opt_const:
     jz .no
     cmp dword [cg_noopt], 0
     jne .no
+    test dword [cg_off], 1
+    jnz .no
     mov eax, [rbx]
     cmp eax, N_NUM
     je .num
@@ -1792,6 +1875,13 @@ cg_fx_need:
     call cg_fx_kid
     jmp .out
 .call:
+    mov rdi, rbx                  ; l[i] of a float list : one leaf
+    call cg_list_isf
+    test eax, eax
+    jz .nolist
+    mov eax, 1
+    jmp .out
+.nolist:
     mov rsi, [rbx+8]
     mov ecx, [rbx+16]
     lea rdx, [fx_sqrt]
@@ -1899,6 +1989,10 @@ cg_fx_gen:
     call cg_fx_reg_nl
     jmp .out
 .sq:
+    mov rdi, rbx
+    call cg_list_isf
+    test eax, eax
+    jnz .id_old
     mov rax, [rbx+24]
     mov rdi, rax
     mov esi, r12d
@@ -1934,6 +2028,8 @@ cg_fx_try:
     mov rbx, rdi
     cmp dword [cg_noopt], 0
     jne .no
+    test dword [cg_off], 2
+    jnz .no
     mov rax, [rbx+8]
     cmp rax, OP_ADD
     je .ar
@@ -2004,6 +2100,8 @@ cg_fx_try:
 cg_divop:
     cmp dword [cg_noopt], 0
     jne .plain
+    test dword [cg_off], 4
+    jnz .plain
     mov rax, [rdi+24]
     test rax, rax
     jz .plain
@@ -2847,6 +2945,8 @@ cg_np_analyze:
     mov dword [cg_np_off], 1
     cmp dword [cg_noopt], 0
     jne .out
+    test dword [cg_off], 8
+    jnz .out
     mov eax, [cg_func_n]
     test eax, eax
     jz .out
@@ -3204,6 +3304,8 @@ cg_inl_clone:                     ; rdi = a node of the body -> rax = copy where
 cg_inline_try:
     cmp dword [cg_noopt], 0
     jne .none
+    test dword [cg_off], 16
+    jnz .none
     cmp dword [rdi+48], 0         ; tried already
     jne .none
     mov dword [rdi+48], 1
@@ -3559,6 +3661,8 @@ cg_builtin:
     jz .ev_done
     mov rdi, r14
     call cg_value
+    mov rdi, r14
+    call cg_lconv
     emit '  push rax',10
     mov r14, [r14+56]
     jmp .ev
@@ -4379,6 +4483,8 @@ cg_cond:
 .gen:
     cmp dword [cg_noopt], 0
     jne .plain
+    test dword [cg_off], 256
+    jnz .plain
     test r12, r12
     jz .plain
     cmp dword [r12], N_BINOP          ; a < b  ฯลฯ : เปรียบเทียบแล้วกระโดดเลย (cmp + jcc) ไม่ต้องสร้างค่า 0/1 ก่อน
@@ -4946,6 +5052,8 @@ cg_promo_begin:
     xor r15d, r15d
     cmp dword [cg_noopt], 0
     jne .none
+    test dword [cg_off], 32
+    jnz .none
     mov dword [cg_pc_n], 0
     mov dword [cg_pr_bad], 0
     mov rdi, rbx
@@ -5659,7 +5767,41 @@ cg_sv_collect:
     jmp .next
 .c5:
     cmp eax, N_FUNCDECL
+    je .c5y
+    cmp eax, N_EXPRSTMT           ; l[i] = 2.5 / l:[i] = 2.5 / list_push(l, 2.5) : the list holds floats (flag 16)
     jne .next
+    mov r12, [rbx+8]
+    test r12, r12
+    jz .next
+    cmp dword [r12], N_CALL
+    jne .next
+    mov rdi, r12
+    call cg_is_lput
+    test eax, eax
+    jz .next
+    mov r13, [r12+24]
+    test r13, r13
+    jz .next
+    cmp dword [r13], N_IDENT
+    jne .next
+    mov rdi, [r13+56]
+.lastarg:
+    test rdi, rdi
+    jz .next
+    cmp qword [rdi+56], 0
+    je .lastok
+    mov rdi, [rdi+56]
+    jmp .lastarg
+.lastok:
+    call cg_isf
+    test eax, eax
+    jz .next
+    mov rsi, [r13+8]
+    mov edx, [r13+16]
+    mov ecx, 16
+    call cg_sv_mark
+    jmp .next
+.c5y:
     mov r12, [rbx+24]
 .fp:
     test r12, r12

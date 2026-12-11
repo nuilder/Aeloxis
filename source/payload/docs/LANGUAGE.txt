@@ -859,3 +859,17 @@ v1.0.2 (next release) - speed: x / K and x % K with a plain decimal constant K (
         multiply by a magic number (Granlund-Montgomery, signed 64-bit) that fasmg computes while assembling.  Results are identical to idiv
         (checked against gcc for 36 divisors x 20016 values, test/divconst_test.py).  Turn it off with in:noopt.  Only x86-64 (ARCH=0) uses it;
         x86-32 and ARM64 keep the plain division.  Measured: loop_sum 0.53 s -> 0.20 s, collatz 1.78 s -> 0.62 s (bench/RESULTS.md).
+        Also in v1.0.2:
+        - Lists can hold decimals.  l:[i] = 2.5 stores a float, l[i] reads it back as a float (print, + - * /, x float = l[i]), and an int stored into
+          such a list becomes a float.  The compiler decides per list name: a list that is ever given a float value is a float list.  Lists of
+          whole numbers are unchanged.  (test/float_list_test.py)
+        - ARM64 / x86-32 fix: a loop that multiplies its counter by 3, 5 or 9 (a + (i * 3)) failed to assemble ("ir_rmul3 illegal instruction").
+          (test/arm_fuse_test.py)
+        - Optimisation switches, one line each at the top of a program: in:nofold in:nofx in:nodivk in:nonosave in:noinline in:noreg in:nopeep
+          in:nobranch (in:noopt turns all off).  They exist so tools/axopt.py can search for the fastest mix:
+              python3 tools/axopt.py prog.axis [--stdin file] [--runs 7] [--rounds 4]
+          It builds the program with in:noopt as the REFERENCE, then flips each switch, and keeps a build only if its stdout and exit code are
+          identical to the reference byte for byte (floats included) AND it is faster (best-of-N time, confirmed by a second measurement) or
+          runs fewer instructions (valgrind lackey count) at the same speed.  It writes prog.tuned.axis.  On the 7 benchmarks in bench/ the
+          default (everything on) was already the best, and all builds matched the reference.
+        - Linux IDE (terminal): c/linux/aeloxis-ide.c + the assembly core.  sh c/linux/build.sh   then   aeloxis-ide file.axis   (F1 = keys).

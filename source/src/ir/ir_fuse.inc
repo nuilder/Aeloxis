@@ -60,6 +60,13 @@ macro ir_rmulk n*, k*
 	ir_constb k
 	ir_mul
 end macro
+irp k, 3, 5, 9
+macro ir_rmul#k n*
+	ir_rld n
+	ir_constb k
+	ir_mul
+end macro
+end irp
 macro ir_rlea n*, k*
 	ir_rld n
 	ir_constb k

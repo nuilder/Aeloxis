@@ -5,6 +5,7 @@ cg_use_os dd 0
 cg_use_cpu dd 0
 cg_use_time dd 0
 cg_noopt dd 0
+cg_off dd 0                        ; in:nofold(1) in:nofx(2) in:nodivk(4) in:nonosave(8) in:noinline(16) in:noreg(32) in:nopeep(64) in:nobranch(256) : switch off one optimisation each (used by tools/axopt.py)
 cg_noexam dd 0
 cg_exam_rep dd 0
 cg_checked dd 0

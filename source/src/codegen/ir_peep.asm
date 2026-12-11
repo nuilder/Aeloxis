@@ -193,6 +193,8 @@ pp_safe:
 ir_peep:
     cmp dword [cg_noopt], 0
     jne .r
+    test dword [cg_off], 64
+    jnz .r
     push rbx
     push r12
     push r13
