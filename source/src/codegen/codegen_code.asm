@@ -4421,6 +4421,7 @@ cg_send:
 ; ---------------------------------------------------------------
 ; cg_loop_push(eax = continue label, edx = break label)
 cg_loop_push:
+    inc dword [cg_loops_seen]
     mov ecx, [cg_loop_depth]
     cmp ecx, LOOP_MAX
     jae .full
@@ -5409,12 +5410,48 @@ cg_while:
     pop rbx
     ret
 
+UNROLL_MAX = 3000                 ; bytes of IR text : a body bigger than this is not copied
+
+; cg_unroll_factor(rdi = N_FOR node) -> eax = how many rounds one pass of the loop code holds (1 = normal loop)
+;   in:unrollN = every loop ; in:uLxF = the loop on source line L gets factor F ; in:nounroll / in:noopt = 1
+cg_unroll_factor:
+    cmp dword [cg_noopt], 0
+    jne .one
+    test dword [cg_off], 512
+    jnz .one
+    mov ecx, [rdi+4]
+    mov eax, [cg_unroll]
+    xor edx, edx
+.l:
+    cmp edx, [cg_unl]
+    jae .done
+    lea rsi, [cg_uloops]
+    cmp [rsi+rdx*8], ecx
+    jne .n
+    mov eax, [rsi+rdx*8+4]
+    jmp .done
+.n:
+    inc edx
+    jmp .l
+.done:
+    cmp eax, 1
+    jl .one
+    cmp eax, 16
+    jbe .ret
+    mov eax, 16
+.ret:
+    ret
+.one:
+    mov eax, 1
+    ret
+
 cg_for:
     push rbx
     push r12
     push r13
     push r14
     push r15
+    sub rsp, 24                   ; [rsp] = copies still to write, [rsp+8] = loops seen before the body, [rsp+16] = output size before the body
     mov rbx, rdi
     call cg_promo_begin
     mov r15d, eax
@@ -5433,6 +5470,10 @@ cg_for:
     call cg_store
     mov eax, r12d
     call cg_lab
+    mov rdi, rbx                  ; unroll factor U : the test + body + step are written U times, one jump back per U rounds
+    call cg_unroll_factor
+    mov [rsp], eax
+.copy:
     mov rdi, [rbx+32]             ; end (คำนวณใหม่ทุกรอบ)
     call cg_simple_rcx            ; ค่าคงที่/ตัวแปร : ใส่ rcx ตรง ๆ
     test eax, eax
@@ -5475,6 +5516,10 @@ cg_for:
     mov ecx, [cg_loop_depth]
     lea rsi, [cg_loop_node]
     mov [rsi+rcx*8-8], rbx
+    mov eax, [cg_loops_seen]
+    mov [rsp+8], eax
+    mov rax, [core_out_len]
+    mov [rsp+16], rax
     mov rdi, [rbx+48]
     call cg_stmts
     dec dword [cg_loop_depth]
@@ -5513,12 +5558,27 @@ cg_for:
     emit 10
     call cg_jo_chk
 .inc_done:
+    cmp dword [rsp], 1            ; more copies wanted ?  only an innermost loop with a small body is written again
+    jbe .back
+    mov eax, [cg_loops_seen]
+    cmp eax, [rsp+8]
+    jne .back
+    mov rax, [core_out_len]
+    sub rax, [rsp+16]
+    cmp rax, UNROLL_MAX
+    ja .back
+    dec dword [rsp]
+    call cg_new_label
+    mov r14d, eax                 ; each copy has its own 'continue' label
+    jmp .copy
+.back:
     mov eax, r12d
     call cg_jmp
     mov eax, r13d
     call cg_lab
     mov eax, r15d
     call cg_promo_end
+    add rsp, 24
     pop r15
     pop r14
     pop r13

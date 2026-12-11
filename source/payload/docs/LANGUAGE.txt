@@ -872,4 +872,9 @@ v1.0.2 (next release) - speed: x / K and x % K with a plain decimal constant K (
           identical to the reference byte for byte (floats included) AND it is faster (best-of-N time, confirmed by a second measurement) or
           runs fewer instructions (valgrind lackey count) at the same speed.  It writes prog.tuned.axis.  On the 7 benchmarks in bench/ the
           default (everything on) was already the best, and all builds matched the reference.
+        - Loop unrolling (off by default, result never changes): in:unroll4 = every innermost for loop holds 4 rounds per pass (test + body + step
+          are written 4 times, one jump back per 4 rounds), in:u15x4 = only the for loop on line 15 of the file, in:nounroll = off.  Loops that
+          contain another loop, or whose body is bigger than 3000 bytes of IR, stay as they are.  axopt searches a factor (2 4 8 16) for each
+          for loop separately, because it helps some loops and not others.  Measured: matmul inner loop x4 = 3-8 % faster, loop_sum 6 %,
+          sieve no gain.  (test/unroll_test.py builds the whole test corpus unrolled and compares every output)
         - Linux IDE (terminal): c/linux/aeloxis-ide.c + the assembly core.  sh c/linux/build.sh   then   aeloxis-ide file.axis   (F1 = keys).

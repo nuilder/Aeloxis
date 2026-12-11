@@ -5,7 +5,7 @@
 
 How it works (rounds, until nothing improves):
   1. REFERENCE  the program compiled with `in:noopt` (no optimisation at all) is run: its stdout + exit code are the truth.
-  2. CANDIDATES the optimiser has switches (in:nofold in:nofx in:nodivk in:nonosave in:noinline in:noreg in:nopeep in:nobranch).
+  2. CANDIDATES the optimiser has switches (in:nofold in:nofx in:nodivk in:nonosave in:noinline in:noreg in:nopeep in:nobranch) and the unroll factor of every for loop (in:uLxF).
                 Each round flips every switch once, compiles, and
   3. VERIFY     runs the result: stdout and exit code must be IDENTICAL to the reference, byte for byte
                 (floats included - a single changed bit rejects the candidate).
@@ -38,14 +38,19 @@ class Tuner:
         self.n = 0
         self.objdump = shutil.which('objdump')
 
-    def build(self, off, noopt=False):
+    def header(self, off, unr):
+        """the in: lines put on top of the program.  in:uLxF = unroll factor F for the loop on line L of the FINAL file,
+        so the original line number is shifted by the number of header lines."""
+        k = ['in:%s' % x for x in sorted(off)]
+        h = len(k) + len(unr)
+        return k + ['in:u%dx%d' % (ln + h, f) for ln, f in sorted(unr.items())]
+
+    def build(self, off, unr=None, noopt=False):
         """-> (exe path, asm text) or (None, error)"""
         self.n += 1
         base = os.path.join(self.tmp, 'c%d' % self.n)
-        head = ''.join('in:%s\n' % k for k in sorted(off))
-        if noopt:
-            head = 'in:noopt\n'
-        open(base + '.axis', 'w', encoding='utf-8').write(self.add_header(head))
+        head = 'in:noopt\n' if noopt else ''.join(l + '\n' for l in self.header(off, unr or {}))
+        open(base + '.axis', 'w', encoding='utf-8').write(head + self.src)
         r = run([self.cc, '-S', base + '.axis'], env=self.env)
         if r.returncode != 0:
             return None, r.stderr.decode('utf-8', 'replace')[:300]
@@ -55,10 +60,6 @@ class Tuner:
             return None, (r.stdout + r.stderr).decode('utf-8', 'replace')[-300:]
         os.chmod(base, 0o755)
         return base, r.stdout.decode('utf-8', 'replace')
-
-    def add_header(self, head):
-        # the in: lines may sit anywhere before code ; put ours first
-        return head + self.src
 
     def exec(self, exe):
         t = time.perf_counter()
@@ -139,8 +140,8 @@ class Tuner:
         if ref_t < 0.15:
             print('  (the program runs in %.0f ms: times are noisy, the executed-instruction count decides more here)' % (ref_t * 1000))
 
-        cur = set()
-        exe, _ = self.build(cur)
+        cur, unr = set(), {}
+        exe, _ = self.build(cur, unr)
         if exe is None:
             sys.exit('default build fails')
         m = self.measure(exe)
@@ -149,58 +150,84 @@ class Tuner:
                      'Nothing was tuned.')
         cur_t = m[1]
         cur_d = self.stats(exe)
-        print('default    (all on)        ' + self.fmt(cur_t, cur_d))
+        print('default    (all on)           ' + self.fmt(cur_t, cur_d))
         rejected = 0
+        st = {'t': cur_t, 'd': cur_d, 'rej': 0}
+
+        def attempt(label, off2, unr2):
+            """build + verify + measure one candidate ; adopt it into (cur, unr) when it is verified and better.  -> True when adopted"""
+            nonlocal cur, unr
+            exe, msg = self.build(off2, unr2)
+            if exe is None:
+                print('  %-22s does not compile' % label)
+                return False
+            m = self.measure(exe)
+            if m is None or m == 'unstable':
+                print('  %-22s rejected (timeout / unstable)' % label)
+                st['rej'] += 1
+                return False
+            if m[0] != (ref_out, ref_code):
+                print('  %-22s REJECTED: output differs from the reference' % label)
+                st['rej'] += 1
+                return False
+            t = m[1]
+            d = self.stats(exe)
+            why = self.better(st['t'], st['d'], t, d)
+            if why == 'time':      # confirm: measure the current best again, next to the candidate
+                ce, _ = self.build(cur, unr)
+                mc = self.measure(ce)
+                m2 = self.measure(exe)
+                if mc and m2 and mc != 'unstable' and m2 != 'unstable':
+                    st['t'] = mc[1]
+                    t = min(t, m2[1])
+                    why = self.better(st['t'], st['d'], t, d)
+            verdict = ''
+            if why:
+                cur, unr = set(off2), dict(unr2)
+                st['t'], st['d'] = t, d
+                verdict = '  <- kept (%s)' % ('faster' if why == 'time' else 'fewer instructions')
+            print('  %-22s %s%s' % (label, self.fmt(t, d), verdict))
+            return bool(why)
+
+        # phase 1: the optimiser switches, one flip at a time, round after round
         for rnd in range(1, a.rounds + 1):
             improved = False
             for k in KNOBS:
-                cand = set(cur) ^ {k}
                 tag = ('+' if k in cur else '-') + k
-                exe, msg = self.build(cand)
-                if exe is None:
-                    print('  round %d  %-10s does not compile' % (rnd, tag))
-                    continue
-                m = self.measure(exe)
-                if m is None or m == 'unstable':
-                    print('  round %d  %-10s rejected (timeout / unstable)' % (rnd, tag))
-                    rejected += 1
-                    continue
-                if m[0] != (ref_out, ref_code):
-                    print('  round %d  %-10s REJECTED: output differs from the reference' % (rnd, tag))
-                    rejected += 1
-                    continue
-                t = m[1]
-                d = self.stats(exe)
-                why = self.better(cur_t, cur_d, t, d)
-                if why == 'time':      # confirm: measure the current best again, next to the candidate
-                    ce, _ = self.build(cur)
-                    mc = self.measure(ce)
-                    m2 = self.measure(exe)
-                    if mc and m2 and mc != 'unstable' and m2 != 'unstable':
-                        cur_t = mc[1]
-                        t = min(t, m2[1])
-                        why = self.better(cur_t, cur_d, t, d)
-                verdict = ''
-                if why:
-                    cur, cur_t, cur_d, improved = cand, t, d, True
-                    verdict = '  <- kept (%s)' % ('faster' if why == 'time' else 'fewer instructions')
-                print('  round %d  %-10s %s%s' % (rnd, tag, self.fmt(t, d), verdict))
+                if attempt('round %d  %s' % (rnd, tag), set(cur) ^ {k}, unr):
+                    improved = True
             if not improved:
-                print('  round %d: nothing better - stop' % rnd)
+                print('  round %d: no switch is better - stop' % rnd)
                 break
-        exe, _ = self.build(cur)
+        # phase 2: loop unrolling, one `for` loop at a time (each loop gets its own factor, or none)
+        loops = [i + 1 for i, l in enumerate(self.src.split('\n')) if re.match(r'\s*for\s*\(', l)]
+        for rnd in range(1, a.rounds + 1):
+            improved = False
+            for ln in loops[:a.max_loops]:
+                for f in (2, 4, 8, 16):
+                    if unr.get(ln) == f:
+                        continue
+                    u2 = dict(unr); u2[ln] = f
+                    if attempt('loop line %d unroll %d' % (ln, f), cur, u2):
+                        improved = True
+            if not improved:
+                print('  unroll round %d: no loop gets better - stop' % rnd)
+                break
+        cur_t, cur_d, rejected = st['t'], st['d'], st['rej']
+        exe, _ = self.build(cur, unr)
         final = self.measure(exe)
         assert final not in (None, 'unstable') and final[0] == (ref_out, ref_code)
         fd = self.stats(exe)
         print('\nBEST  off = %s' % (', '.join(sorted(cur)) or '(none: the default is already the best)'))
+        print('      unroll = %s' % (', '.join('line %d x%d' % kv for kv in sorted(unr.items())) or '(none)'))
         print('      ' + self.fmt(final[1], fd))
         print('      vs in:noopt: %.2fx faster, %s fewer instructions executed' % (
             ref_t / final[1] if final[1] else 0,
             ('%.2fx' % (ref_d['dyn'] / fd['dyn'])) if ref_d['dyn'] and fd['dyn'] else '-'))
         print('      output identical to in:noopt: yes (stdout + exit code, byte for byte; %d builds, %d rejected)' % (self.n, rejected))
         out = a.output or re.sub(r'\.axis$', '', a.prog) + '.tuned.axis'
-        open(out, 'w', encoding='utf-8').write(
-            '# tuned by axopt: ' + (', '.join(sorted(cur)) or 'default') + '\n' + ''.join('in:%s\n' % k for k in sorted(cur)) + self.src)
+        open(out, 'w', encoding='utf-8').write(''.join(l + '\n' for l in self.header(cur, unr)) + self.src +
+                                               ('\n' if not self.src.endswith('\n') else '') + '# tuned by axopt (same output as in:noopt)\n')
         print('      written ' + out)
         shutil.rmtree(self.tmp, ignore_errors=True)
 
@@ -211,6 +238,7 @@ if __name__ == '__main__':
     ap.add_argument('--stdin')
     ap.add_argument('--runs', type=int, default=7)
     ap.add_argument('--rounds', type=int, default=4)
+    ap.add_argument('--max-loops', type=int, default=12, help='how many for-loops get their own unroll search')
     ap.add_argument('--timeout', type=float, default=60)
     ap.add_argument('--no-icount', dest='icount', action='store_false', help='skip the valgrind instruction count (faster)')
     ap.add_argument('--margin', type=float, default=0.04, help='a candidate must be faster by more than this (noise guard)')

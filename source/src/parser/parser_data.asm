@@ -162,7 +162,8 @@ hint_loadfile db 'a loaded file can only contain declarations: pub / scr / con /
 
 ; optimisation switches (in:nofx ...) : name, bit of cg_off  (tools/axopt.py turns them off one by one to find the best mix)
 knob_table:
-    dq kn_fold, 1, kn_fx, 2, kn_divk, 4, kn_nosave, 8, kn_inline, 16, kn_reg, 32, kn_peep, 64, kn_branch, 256, 0, 0
+    dq kn_nounroll, 512, kn_fold, 1, kn_fx, 2, kn_divk, 4, kn_nosave, 8, kn_inline, 16, kn_reg, 32, kn_peep, 64, kn_branch, 256, 0, 0
+kn_nounroll db 'nounroll',0
 kn_fold db 'nofold',0
 kn_fx db 'nofx',0
 kn_divk db 'nodivk',0

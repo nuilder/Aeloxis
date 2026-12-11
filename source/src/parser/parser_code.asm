@@ -420,6 +420,9 @@ is_in_os:
     push rsi                                ; in:nofx / in:noinline ... : one optimisation off
     mov rdx, [rsi+2*TOKEN_SIZE+8]
     mov ecx, [rsi+2*TOKEN_SIZE+16]
+    call knob_unroll
+    test eax, eax
+    jnz .kn_hit2
     lea r8, [knob_table]
 .kn:
     cmp qword [r8], 0
@@ -437,6 +440,10 @@ is_in_os:
     jnz .kn_hit
     add r8, 16
     jmp .kn
+.kn_hit2:
+    pop rsi
+    mov eax, 14
+    jmp .out
 .kn_hit:
     mov eax, [r8+8]
     or [cg_off], eax
@@ -2977,4 +2984,75 @@ grp_skip_kw:
 .s:
     call advance_tok
 .r:
+    ret
+
+
+; knob_unroll(rdx = name, ecx = length) -> eax = 1 when the name is  unrollN  or  u<line>x<factor>  (sets cg_unroll / cg_uloops)
+knob_unroll:
+    cmp ecx, 7
+    jb .loop
+    cmp dword [rdx], 'unro'
+    jne .loop
+    cmp word [rdx+4], 'll'
+    jne .loop
+    lea rsi, [rdx+6]
+    lea r9d, [rcx-6]
+    call .num
+    test eax, eax
+    jle .no
+    mov [cg_unroll], eax
+    mov eax, 1
+    ret
+.loop:
+    cmp byte [rdx], 'u'
+    jne .no
+    lea rsi, [rdx+1]
+    lea r9d, [rcx-1]
+    call .num                       ; digits up to 'x'
+    test eax, eax
+    jle .no
+    cmp r10, rsi
+    jne .go1
+    jmp .no
+.go1:
+    mov r11d, eax                   ; line
+    cmp byte [rsi], 'x'
+    jne .no
+    inc rsi
+    dec r9d
+    jle .no
+    call .num
+    test eax, eax
+    jle .no
+    test r9d, r9d
+    jnz .no                         ; something left over
+    mov ecx, [cg_unl]
+    cmp ecx, 32
+    jae .no
+    lea rdx, [cg_uloops]
+    mov [rdx+rcx*8], r11d
+    mov [rdx+rcx*8+4], eax
+    inc dword [cg_unl]
+    mov eax, 1
+    ret
+.no:
+    xor eax, eax
+    ret
+.num:                               ; rsi = text, r9d = chars left -> eax = decimal number (0 if none) ; rsi / r9d advance ; r10 = start
+    xor eax, eax
+    mov r10, rsi
+.nl:
+    test r9d, r9d
+    jz .nd
+    movzx r8d, byte [rsi]
+    sub r8d, '0'
+    cmp r8d, 9
+    ja .nd
+    imul eax, eax, 10
+    add eax, r8d
+    inc rsi
+    dec r9d
+    cmp eax, 100000000
+    jb .nl
+.nd:
     ret
