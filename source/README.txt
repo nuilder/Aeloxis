@@ -1,4 +1,4 @@
-Aeloxis core engine v1.0.1  (assembler-like language, simple syntax, assembler-close; core written in fasm2)
+Aeloxis core engine v1.0.2  (assembler-like language, simple syntax, assembler-close; core written in fasm2)
 
 Build (Linux):   export INCLUDE=$PWD/tc/include ; fasmg src/main.asm aeloxisc          (tc/ has fasmg + the fasm2 includes)
 Build (Windows host exe):  fasmg -i OS=1 src/main.asm aeloxisc.exe

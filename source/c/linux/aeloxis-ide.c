@@ -278,9 +278,11 @@ static int find_root(const char *argv0) {
         snprintf(f1, sizeof f1, "%s/linux/fasmg", cand[i]); snprintf(f2, sizeof f2, "%s/tc/fasmg.x64", cand[i]); snprintf(f3, sizeof f3, "%s/fasmg", cand[i]);
         if (exists(f1)) fg = f1; else if (exists(f2)) fg = f2; else if (exists(f3)) fg = f3;
         if (!fg) continue;
+        { char a[PATH_MAX + 32], b2[PATH_MAX + 32]; snprintf(a, sizeof a, "%s/include/fasm2.inc", cand[i]); snprintf(b2, sizeof b2, "%s/tc/include/fasm2.inc", cand[i]);
+          if (exists(a)) snprintf(INCLUDE_DIR, sizeof INCLUDE_DIR, "%s/include", cand[i]);
+          else if (exists(b2)) snprintf(INCLUDE_DIR, sizeof INCLUDE_DIR, "%s/tc/include", cand[i]);
+          else continue; }                       /* a folder that has a fasmg but no fasm2 headers (e.g. linux/ itself) is not the root */
         snprintf(FASMG, sizeof FASMG, "%s", fg);
-        { char a[PATH_MAX + 32], b2[PATH_MAX + 32]; snprintf(a, sizeof a, "%s/include/fasm2.inc", cand[i]); snprintf(b2, sizeof b2, "%s/tc/include", cand[i]);
-          if (exists(a)) snprintf(INCLUDE_DIR, sizeof INCLUDE_DIR, "%s/include", cand[i]); else snprintf(INCLUDE_DIR, sizeof INCLUDE_DIR, "%s", b2); }
         snprintf(INC_DIR, sizeof INC_DIR, "%s/inc", cand[i]);
         { char a[PATH_MAX + 32], b2[PATH_MAX + 32]; snprintf(a, sizeof a, "%s/linux/aeloxisc", cand[i]); snprintf(b2, sizeof b2, "%s/aeloxisc", cand[i]); snprintf(AXISC, sizeof AXISC, "%s", exists(a) ? a : b2); }
         snprintf(ROOT, sizeof ROOT, "%s", cand[i]); return 1;

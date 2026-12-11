@@ -11,7 +11,7 @@
 #define IDE_EXE     ROOT "\\aeloxiside\\aeloxis_ide.exe"
 #define ICON_FILE   ROOT "\\icon\\icon.ico"
 #define UNINST_EXE  ROOT "\\uninstall.exe"
-#define VERSION     "1.0.1"
+#define VERSION     "1.0.2"
 #define TITLE       "aeloxis-setup"
 
 #define ENV_HKLM    "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment"

@@ -68,7 +68,8 @@ t.send('\x1a\x1a', 0.3)
 t.send('\x13', 0.4)
 check('Ctrl-S says saved', 'saved' in t.text().splitlines()[-1], t.text().splitlines()[-1])
 saved = open(f, encoding='utf-8').read()
-check('the saved file is what was typed', saved.startswith('in:os\n# กขค comment\nscr x = 6 * 7\nprint(x)\nif x == 42: {\n    ') , repr(saved))
+# two undos after  { Enter print(1)  remove print(1) and the Enter (typing = one step, Enter = one step), the last two undo  q =  and its Enter
+check('the saved file is what was typed (after the undos)', saved.startswith('in:os\n# กขค comment\nscr x = 6 * 7\nprint(x)\nif x == 42: {') and 'print(1)' not in saved.split('if x == 42')[1] and 'q =' not in saved, repr(saved))
 t.send('\x11', 0.5)
 time.sleep(0.3)
 try:

@@ -1,4 +1,4 @@
-Aeloxis - what works today (engine v1.0.1).  The sections are in order of arrival: "NEW IN vX" says when a feature came; a later section wins over an earlier one.
+Aeloxis - what works today (engine v1.0.2).  The sections are in order of arrival: "NEW IN vX" says when a feature came; a later section wins over an earlier one.
 
 Declare     pub/scr name [type] = value        types: int byte word dword qword float bool str ptr arr mcode
             pub a, b = value                    several names
@@ -855,7 +855,7 @@ THE HONEST DESIGN LIMITS (read this before you call it "like Lua / Python"):
         * It reads like Lua/Python, but it behaves like an assembler with long lines: no closures, no local scope per function body, no garbage collector.
         * That is on purpose (speed, tiny output) but it is closer to assembly than to Lua.  Per-function variables are planned, not done.
 
-v1.0.2 (next release) - speed: x / K and x % K with a plain decimal constant K (2 .. 2^31-1) no longer use idiv.  K = 2^k becomes shifts; any other K a
+v1.0.2 - speed: x / K and x % K with a plain decimal constant K (2 .. 2^31-1) no longer use idiv.  K = 2^k becomes shifts; any other K a
         multiply by a magic number (Granlund-Montgomery, signed 64-bit) that fasmg computes while assembling.  Results are identical to idiv
         (checked against gcc for 36 divisors x 20016 values, test/divconst_test.py).  Turn it off with in:noopt.  Only x86-64 (ARCH=0) uses it;
         x86-32 and ARM64 keep the plain division.  Measured: loop_sum 0.53 s -> 0.20 s, collatz 1.78 s -> 0.62 s (bench/RESULTS.md).
