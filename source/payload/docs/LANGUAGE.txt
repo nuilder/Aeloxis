@@ -878,3 +878,8 @@ v1.0.2 - speed: x / K and x % K with a plain decimal constant K (2 .. 2^31-1) no
           for loop separately, because it helps some loops and not others.  Measured: matmul inner loop x4 = 3-8 % faster, loop_sum 6 %,
           sieve no gain.  (test/unroll_test.py builds the whole test corpus unrolled and compares every output)
         - Linux IDE (terminal): c/linux/aeloxis-ide.c + the assembly core.  sh c/linux/build.sh   then   aeloxis-ide file.axis   (F1 = keys).
+        - Linux setup with a window: ./aeloxis-setup (c/linux/aeloxis-setup.c, Xlib only).  Choose the folder (default ~/.local/share/aeloxis), IDE,
+          commands in ~/.local/bin, menu entry.  No root.  --text / --yes / --prefix DIR / --no-ide / --no-links / --no-desktop for the text mode;
+          without a display it falls back to text mode.  It builds the install in a staging folder and moves it into place at the end (Cancel or any
+          error leaves the old install alone); a folder that is not an Aeloxis install is refused, never deleted.  Remove it with aeloxis-uninstall.
+          (test/linux_setup_test.py clicks and types in Xvfb).  Not done: it does not register the .axis file type.

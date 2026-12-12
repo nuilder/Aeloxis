@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Drives the Linux terminal IDE through a pseudo terminal and reads the screen back (pyte).  Run from source/ :  python3 test/linux_ide_test.py"""
 import os, pty, sys, time, select, struct, fcntl, termios, tempfile, signal, shutil
-import pyte
+try:
+    import pyte
+except ImportError:
+    print("SKIP linux_ide_test (pyte missing: pip install pyte)"); raise SystemExit(0)
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 IDE = os.path.join(ROOT, 'c/linux/out/aeloxis-ide')
 COLS, ROWS = 110, 34
